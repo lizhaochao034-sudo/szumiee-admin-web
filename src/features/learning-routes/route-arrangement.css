@@ -1,0 +1,46 @@
+.lr-course-row {
+  position: relative;
+  min-width: 0;
+}
+
+.lr-course-row .lr-course-row-select-edit.ant-btn {
+  padding-inline-end: 42px;
+}
+
+.lr-course-row .lr-course-row-menu.ant-btn {
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+
+.lr-course-arrangement.lr-course-arrangement {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lr-arrangement-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 12px;
+}
+
+/* 侧栏收窄时允许控件折行，顺序框仍保持紧凑。 */
+.lr-arrangement-controls .lr-select-field {
+  flex: 1 1 min(130px, 100%);
+}
+
+.lr-arrangement-order.ant-input {
+  max-width: 76px;
+}
+
+.lr-arrangement-apply.ant-btn:not(:disabled) {
+  color: var(--lr-accent);
+  background: #f0ebf8;
+  border-color: #d5c6e7;
+}

@@ -1,12 +1,14 @@
 import { Alert, Button, Form, Input } from 'antd'
 import { useState } from 'react'
-import logo from './association-logo.jpg'
+import { useNavigate } from 'react-router'
+import { dashboardPath } from '../../app/navigation'
+import { loginAdmin, type LoginValues } from './api'
+import logo from '../../shared/assets/association-logo.jpg'
 import './login.css'
-
-interface LoginValues { account: string; password: string }
 
 /** 渲染综合管理后台的登录页面并提交管理员凭据。 */
 export default function LoginPage() {
+  const navigate = useNavigate()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
@@ -14,11 +16,11 @@ export default function LoginPage() {
     setPending(true)
     setError('')
     try {
-      const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(values) })
+      const response = await loginAdmin(values)
       if (response.status === 401) { setError('账号或密码错误'); return }
       if (response.status === 503) { setError('登录服务暂不可用，请稍后重试。'); return }
       if (!response.ok) { setError('登录失败，请稍后重试。'); return }
-      window.location.assign('/dashboard')
+      navigate(dashboardPath, { replace: true })
     } catch { setError('登录请求失败，请检查网络后重试。') }
     finally { setPending(false) }
   }

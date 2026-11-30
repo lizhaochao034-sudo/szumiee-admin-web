@@ -1,0 +1,7 @@
+.workspace { min-width: 0; margin: -12px -8px 0; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; margin-bottom: 12px; }
+.heading h1 { margin: 0; color: #263244; font-size: 22px; font-weight: 650; }
+.tabs { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 3px; border: 1px solid #e8e1f0; background: #fff; border-radius: 9px; }
+.tabs button { min-height: 32px; padding: 5px 13px; font-size: 14px; }
+
+@media (max-width: 900px) { .workspace { margin: 0; } }

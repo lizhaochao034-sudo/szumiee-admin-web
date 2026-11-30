@@ -1,0 +1,44 @@
+.layout { min-height: 100dvh; background: #f8f6fb; }
+.sidebar { position: sticky; top: 0; height: 100dvh; border-inline-end: 1px solid #eee8f4; }
+.sidebar :global(.ant-layout-sider-children) > div { height: 100%; display: flex; flex-direction: column; padding: 20px 14px 12px; }
+.sidebarHeading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 18px; }
+.brand { display: flex; align-items: center; gap: 8px; min-width: 0; padding-inline-start: 2px; }
+.desktopToggle:global(.ant-btn) { flex: none; color: #68498f; }
+.compact .sidebarHeading { flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.brand img { width: 44px; height: 44px; object-fit: contain; flex: none; }
+.brand strong, .brand small, .profileText strong, .profileText small { display: block; text-align: start; }
+.brand strong { color: #382c49; font-size: 17px; }
+.brand small, .profileText small { color: #7e6b92; font-size: 11px; }
+.profile:global(.ant-btn) { width: 100%; min-height: 62px; justify-content: flex-start; gap: 10px; margin-bottom: 12px; padding: 8px; background: #f8f5fd; border-color: #eee7f7; }
+.profileText { min-width: 0; }
+.profileText strong { overflow: hidden; text-overflow: ellipsis; }
+.scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.navigation:global(.ant-menu), .settings:global(.ant-menu) { border-inline-end: 0; }
+.navigation :global(.ant-menu-item-group-title) { color: #7e6b92; font-size: 11px; }
+.navigation :global(.ant-menu-item-selected), .settings :global(.ant-menu-item-selected) { color: #68498f; background: #eee6f9; font-weight: 600; }
+.footer { border-top: 1px solid #eee8f4; }
+.compact .brand { justify-content: center; padding-inline: 0; }
+.compact .brand > div, .compact .profileText, .compact :global(.ant-menu-item-group-title) { display: none; }
+.compact .profile:global(.ant-btn) { justify-content: center; min-height: 50px; padding: 4px; }
+.compact :global(.ant-menu-inline-collapsed) { width: 100%; }
+.compact :global(.ant-menu-inline-collapsed) :is(:global(.ant-menu-item), :global(.ant-menu-submenu-title)) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0;
+}
+.compact :global(.ant-menu-item-icon) { margin-inline: 0; }
+/* 折叠项继续保留可访问名称，文字不参与图标的居中布局。 */
+.compact :global(.ant-menu-title-content) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.main { min-width: 0; background: #f8f6fb; }
+.header:global(.ant-layout-header) { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; height: 76px; padding-inline: 24px; border-bottom: 1px solid #eee8f4; background: #fff; }
+.content { padding: 24px 28px; }
+.mobileToggle:global(.ant-btn) { display: none; }
+.alert { position: absolute; top: calc(100% + 8px); inset-inline-start: 16px; }
+.drawer .settings { margin-top: 12px; border-top: 1px solid #eee8f4; }
+@media (max-width: 991px) {
+  .sidebar:global(.ant-layout-sider), .desktopToggle:global(.ant-btn) { display: none; }
+  .mobileToggle:global(.ant-btn) { display: inline-flex; }
+  .header:global(.ant-layout-header) { height: 64px; gap: 8px; padding-inline: 12px; }
+  .content { padding: 20px 16px; }
+}
