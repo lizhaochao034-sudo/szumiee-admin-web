@@ -4,7 +4,9 @@ import type { TableColumnsType } from 'antd'
 import type { ReactNode } from 'react'
 import { useId, useRef, useState } from 'react'
 import type { CourseContent, CourseRecord, LearningRepository, LearningSnapshot } from '../learning-data/types'
+import LearningResourcesPanel from '../learning-data/LearningResourcesPanel'
 import CourseEditor from './CourseEditor'
+import SharedChapterTasks from './SharedChapterTasks'
 import { copyContent, coursePayload, currentContent, editorContent, latestVersion, referencingRoutes, safeResourceUrl, validateCourseEditor } from './courseEditorModel'
 import styles from './CourseLibrary.module.css'
 
@@ -16,6 +18,10 @@ type Props = {
   readOnly?: boolean
   onCreateShared?: () => void
   selectedCourseId?: string
+  selectedChapterId?: string
+  onSelectChapter?: (id?: string) => void
+  canWriteSharedTasks?: boolean
+  reloadSharedCourse?: (id: string) => Promise<void>
   onSelectCourse?: (id: string | undefined) => void
   headerActions?: ReactNode
   entry?: { token: string; courseId?: string; chapterId?: string; routeId?: string; version?: number }
@@ -44,7 +50,7 @@ export default function CourseLibrary(props: Props) {
 
 /** 复用课程目录，按数据模式切换只读详情和演示编辑。 */
 function CourseLibrarySession({ snapshot, repo, refresh, onDirty, headerActions, entry: routeEntry, onReturnToRoute,
-  readOnly = false, onCreateShared, selectedCourseId, onSelectCourse }: Props) {
+  readOnly = false, onCreateShared, selectedCourseId, onSelectCourse, selectedChapterId, onSelectChapter, canWriteSharedTasks, reloadSharedCourse }: Props) {
   const entry = readOnly ? undefined : routeEntry
   const [localSelection, setLocalSelection] = useState(selectedCourseId)
   const sharedId = readOnly ? (onSelectCourse ? selectedCourseId : localSelection) : undefined
@@ -244,7 +250,7 @@ function CourseLibrarySession({ snapshot, repo, refresh, onDirty, headerActions,
   return (
     <section className={styles.page} aria-label="课程库">
       <header className={styles.pageHeader}>
-        <h1 className={styles.title}>{sharedId ? '课程详情' : editor ? (editor.isNew ? '新建独立课程' : '编辑课程内容') : '课程库'}</h1>
+        <h1 className={styles.title}>{sharedId ? (sharedCourse?.databaseContent?.chapters.some((item) => item.chapter_id === selectedChapterId) ? '章节任务' : '课程详情') : editor ? (editor.isNew ? '新建独立课程' : '编辑课程内容') : '课程库'}</h1>
         <div className={styles.headerActions}>
           {invalidEntry && returnToRoute && <Button onClick={() => returnToRoute()}>返回路线</Button>}
           {!editor && !sharedId && !invalidEntry && <Button type="primary" icon={<PlusOutlined />}
@@ -259,11 +265,12 @@ function CourseLibrarySession({ snapshot, repo, refresh, onDirty, headerActions,
       {sharedId ? (
         <>
           <div className={styles.editBar}>
-            <span className={styles.note}>共享课程 · 只读 · 内容版本未提供</span>
+            <span className={styles.note}>共享课程正文 · 只读 · 内容版本未提供</span>
             <Button icon={<ArrowLeftOutlined />} onClick={() => selectSharedCourse(undefined)}>返回课程库</Button>
           </div>
           <div tabIndex={0} role="region" aria-label="课程详情正文" className={styles.editorRegion}>
-            {sharedCourse?.databaseContent ? <SharedCourseDetails key={sharedId} content={sharedCourse.databaseContent} /> :
+            {sharedCourse?.databaseContent ? <SharedCourseDetails key={sharedId} courseId={sharedId} content={sharedCourse.databaseContent} chapterId={selectedChapterId}
+              onSelectChapter={onSelectChapter} canWriteTasks={canWriteSharedTasks === true} reload={reloadSharedCourse} /> :
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无该课程详情" />}
           </div>
         </>
@@ -331,21 +338,26 @@ function sharedCourseStatus(course: CourseRecord) {
 }
 
 /** 按课程编辑器的基本信息、章节目录和任务页布局展示共享课程。 */
-function SharedCourseDetails({ content }: { content: CourseContent }) {
+function SharedCourseDetails({ courseId, content, chapterId: selectedChapterId, onSelectChapter, canWriteTasks, reload }: {
+  courseId: string; content: CourseContent; chapterId?: string; onSelectChapter?: (id?: string) => void;
+  canWriteTasks: boolean; reload?: (id: string) => Promise<void>
+}) {
   const id = useId()
-  const [chapterId, setChapterId] = useState<string>()
+  const [localChapterId, setLocalChapterId] = useState<string>()
+  const chapterId = onSelectChapter ? selectedChapterId : localChapterId
   const chapterIndex = content.chapters.findIndex((item) => item.chapter_id === chapterId)
   const chapter = content.chapters[chapterIndex]
   const taskCount = content.chapters.reduce((count, item) => count + item.tasks.length, 0)
   const name = content.name || '未命名课程'
 
   function openChapter(nextId?: string) {
-    setChapterId(nextId)
+    if (onSelectChapter) onSelectChapter(nextId)
+    else setLocalChapterId(nextId)
     document.getElementById(id)?.closest('[role="region"]')?.scrollTo({ top: 0 })
   }
 
   const basicInfo = (
-    <details key={chapter ? 'task-info' : 'directory-info'} className={styles.courseInfo} open={!chapter}>
+    <details className={styles.courseInfo} open>
       <summary>课程基本信息</summary>
       <div className={styles.courseFields}>
         <p className={styles.note}>共享课程 · {content.chapters.length} 章 · {taskCount} 项任务</p>
@@ -354,7 +366,6 @@ function SharedCourseDetails({ content }: { content: CourseContent }) {
           <div><dt>课程等级</dt><dd>{content.level || '未提供'}</dd></div>
           <div><dt>适用期次</dt><dd>{content.cohort_ids?.join('、') || '未提供'}</dd></div>
           <div><dt>课程简介</dt><dd>{content.description || '未提供'}</dd></div>
-          {content.material_notes && <div><dt>学习材料说明</dt><dd>{content.material_notes}</dd></div>}
         </dl>
       </div>
     </details>
@@ -377,25 +388,14 @@ function SharedCourseDetails({ content }: { content: CourseContent }) {
               </li>)}
             </ul> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无章节" />}
           </section>
-          <section className={styles.resourcePanel} aria-labelledby={id + '-materials'}>
-            <h3 id={id + '-materials'}>课程资料</h3>
-            {content.materials?.length ? <ul className={styles.resourceList}>
-              {content.materials.map((material, index) => {
-                const url = safeResourceUrl(material.url ?? undefined)
-                return <li key={index}>
-                  {url ? <a href={url} target="_blank" rel="noopener noreferrer">{material.name}</a> :
-                    <><span>{material.name}</span><small className={styles.note}>暂无可打开的链接</small></>}
-                </li>
-              })}
-            </ul> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无课程资料" />}
-          </section>
+          <LearningResourcesPanel courseId={courseId} content={content} />
         </>
       ) : (
         <>
           <header className={styles.taskHeader}>
             <Button icon={<ArrowLeftOutlined />} onClick={() => openChapter()}>返回课程章节</Button>
             <div className={styles.taskHeading}>
-              <p className={styles.note}>{name} / 章节 {chapter.displayNo || chapter.no} · 共 {content.chapters.length} 章</p>
+              <p className={styles.note}>{name} / 第 {chapterIndex + 1} 章 · 共 {content.chapters.length} 章</p>
               <h2>{chapter.name || '未命名章节'}</h2>
             </div>
             <Space size={6} wrap>
@@ -403,24 +403,10 @@ function SharedCourseDetails({ content }: { content: CourseContent }) {
               <Button disabled={chapterIndex === content.chapters.length - 1} onClick={() => openChapter(content.chapters[chapterIndex + 1]?.chapter_id)}>下一章</Button>
             </Space>
           </header>
-          <section className={styles.taskPanel} aria-labelledby={id + '-tasks'}>
-            {chapter.description && <div className={styles.chapterPoints}><strong>本章要点</strong><p>{chapter.description}</p></div>}
-            <h3 id={id + '-tasks'}>本章任务 <small className={styles.note}>共 {chapter.tasks.length} 项</small></h3>
-            {chapter.tasks.length ? <ul className={styles.chapterList}>
-              {chapter.tasks.map((task) => <li key={task.task_id} className={styles.sharedTaskRow}>
-                <span className={styles.number}>{task.displayNo || task.no}</span>
-                <div className={styles.sharedTaskDetails}>
-                  <div className={styles.taskLabel}>
-                    <strong>{task.name || '未命名任务'}</strong>
-                    {task.estimated_minutes > 0 && <small className={styles.duration}>{task.estimated_minutes} 分钟</small>}
-                    <small className={styles.note}>{task.counts_toward_progress ? '计入学习进度' : '不计入学习进度'}</small>
-                  </div>
-                  {task.description && <p className={styles.description}>{task.description}</p>}
-                </div>
-              </li>)}
-            </ul> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本章暂无任务" />}
-          </section>
-          {basicInfo}
+          <SharedChapterTasks key={chapter.chapter_id} courseId={courseId} chapter={chapter} canWrite={canWriteTasks && !!reload}
+            reload={reload ? () => reload(courseId) : undefined} />
+          <LearningResourcesPanel courseId={courseId} content={content} chapter={chapter} />
+          <LearningResourcesPanel courseId={courseId} content={content} />
         </>
       )}
     </div>

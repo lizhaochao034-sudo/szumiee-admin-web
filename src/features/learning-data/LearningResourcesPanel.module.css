@@ -1,0 +1,39 @@
+.panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e5e9ef;
+  border-radius: 8px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heading h3 { margin: 0; font-size: 14px; }
+.muted { margin: 0; color: #667085; }
+.note { margin: 0; white-space: pre-wrap; }
+.links { margin: 0; padding-inline-start: 20px; }
+.fields { display: grid; gap: 10px; }
+.fields label { overflow-wrap: anywhere; }
+
+.collapsible {
+  min-width: 0;
+  border: 1px solid #e5e9ef;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff;
+}
+
+.collapsible > summary { cursor: pointer; }
+.collapsible > summary small { margin-inline-start: 10px; }
+.collapsible > .panel { border: 0; padding: 12px 0 0; }
+
+.count { margin-inline-start: 8px; color: #667085; font-size: 13px; font-weight: 400; }

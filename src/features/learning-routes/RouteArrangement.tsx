@@ -1,4 +1,4 @@
-import { safeResourceUrl } from '../course-library/courseEditorModel'
+import LearningResourcesPanel from '../learning-data/LearningResourcesPanel'
 import { STAGE_LEVELS } from '../learning-data/types'
 import { DownOutlined, EllipsisOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons'
 import { Alert, Button, Empty, Input, Modal, Select, Space, Typography } from 'antd'
@@ -29,6 +29,7 @@ type ArrangementProps = {
   selection?: { stageId: string; courseId: string }
   onCreateCourse?: (stageId: string) => void
   enableEdit?: () => void
+  onEditSharedChapter?: (target: { courseId: string; chapterId: string }) => void
   onEditChapter?: (target: { courseId: string; chapterId: string; version: number }) => void
 }
 
@@ -48,7 +49,7 @@ function clearPrerequisites(stages: Stage[], removedIds: Set<string>) {
 }
 
 /** 按阶段展示固定版本的课程；共享课程直接展示数据库内容。 */
-export default function RouteArrangement({ content, courses, edit: editRoute, disabled, readOnly = false, shared = false, ref, onPendingChange, selection, onCreateCourse, enableEdit, onEditChapter }: ArrangementProps) {
+export default function RouteArrangement({ content, courses, edit: editRoute, disabled, readOnly = false, shared = false, ref, onPendingChange, selection, onCreateCourse, enableEdit, onEditChapter, onEditSharedChapter }: ArrangementProps) {
   const [stageId, setStageId] = useState<string | null>(selection?.stageId ?? null)
   const [courseId, setCourseId] = useState<string | null>(selection?.courseId ?? null)
   const [versionsOpen, setVersionsOpen] = useState(false)
@@ -292,7 +293,8 @@ export default function RouteArrangement({ content, courses, edit: editRoute, di
           {showFieldError && issueText && <div role="alert"><Text type="danger">{issueText}</Text></div>}
           {!showFieldError && invalidSelection && <Text type="warning">请调整顺序或更换前置课程。</Text>}
         </fieldset>}
-        {selectedContent && <CourseDetail key={selected.course_id + ':' + selected.version} content={selectedContent} version={selectedVersion?.version} disabled={disabled}
+        {selectedContent && <CourseDetail key={selected.course_id + ':' + selected.version} courseId={selected.course_id} shared={Boolean(databaseCourse)} content={selectedContent} version={selectedVersion?.version} disabled={disabled}
+          editSharedChapter={databaseCourse && onEditSharedChapter ? (chapterId) => guard(() => onEditSharedChapter({ courseId: selected.course_id, chapterId })) : undefined}
           openEditor={!readOnly && !databaseCourse && onEditChapter && catalog.get(selected.course_id)?.status !== 'disabled'
             ? (chapterId) => guard(() => onEditChapter({ courseId: selected.course_id, chapterId, version: selected.version })) : undefined} />}
       </div> : <p className="lr-panel-empty">{stage ? '当前阶段暂无课程。' : '请选择阶段。'}</p>}
@@ -380,7 +382,7 @@ function UpgradeVersion({ versions, current, adopt, disabled }: {
 }
 
 /** 查看课程章节与任务。 */
-function CourseDetail({ content, version, openEditor, disabled }: { content: CourseContent; version?: number; openEditor?: (chapterId: string) => void; disabled?: boolean }) {
+function CourseDetail({ courseId, shared, content, version, openEditor, editSharedChapter, disabled }: { courseId: string; shared: boolean; content: CourseContent; version?: number; openEditor?: (chapterId: string) => void; editSharedChapter?: (chapterId: string) => void; disabled?: boolean }) {
   const [chapterId, setChapterId] = useState<string | null>(null)
   const chapter = content.chapters.find((item) => item.chapter_id === chapterId)
   if (chapter) return <>
@@ -388,10 +390,11 @@ function CourseDetail({ content, version, openEditor, disabled }: { content: Cou
       <Button onClick={() => setChapterId(null)}>← 返回章节</Button>
       <strong>{chapter.displayNo || ('第' + chapter.no + '章')} · {chapter.name}</strong>
       {openEditor && <Button disabled={disabled} onClick={() => openEditor(chapter.chapter_id)}>维护章节任务</Button>}
+      {editSharedChapter && <Button disabled={disabled} onClick={() => editSharedChapter(chapter.chapter_id)}>编辑本章任务</Button>}
     </div>
     {version !== undefined && <Text type="secondary">正在查看路线引用的 v{version}</Text>}
-    {version === undefined && chapter.description && <div className="lr-description">{chapter.description}</div>}
-    {version === undefined && <ResourceLinks resources={chapter.references} />}
+    {!shared && version === undefined && chapter.description && <div className="lr-description">{chapter.description}</div>}
+    {shared && <strong>本章任务</strong>}
     {chapter.tasks.length ? <ol className="lr-tasks">
       {chapter.tasks.map((task, index) => <li key={task.task_id}>
         <span className="lr-number" aria-hidden={version !== undefined}>{task.displayNo || (version === undefined ? task.no : index + 1)}</span>
@@ -401,6 +404,7 @@ function CourseDetail({ content, version, openEditor, disabled }: { content: Cou
         </div>
       </li>)}
     </ol> : <Text type="secondary">本章暂无任务</Text>}
+    {shared && <LearningResourcesPanel courseId={courseId} content={content} chapter={chapter} />}
   </>
   return <>
     <div className="lr-chapter-heading"><strong>课程章节</strong><Text type="secondary">{openEditor ? '点击章节维护任务' : '点击章节查看任务'}</Text></div>
@@ -413,18 +417,6 @@ function CourseDetail({ content, version, openEditor, disabled }: { content: Cou
     {content.description && <details className="lr-course-description">
       <summary>课程说明</summary><div className="lr-description">{content.description}</div>
     </details>}
-    {version === undefined && <ResourceLinks resources={content.materials} />}
+    {shared && <LearningResourcesPanel courseId={courseId} content={content} collapsible />}
   </>
-}
-
-/** 仅将安全的网页地址显示为可点击链接。 */
-function ResourceLinks({ resources }: { resources?: CourseContent['materials'] }) {
-  if (!resources?.length) return null
-  return <details className="lr-course-description">
-    <summary>资料链接</summary>
-    <ul>{resources.map(({ name, url }, index) => {
-      const href = safeResourceUrl(url ?? undefined)
-      return <li key={index}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{name}</a> : name}</li>
-    })}</ul>
-  </details>
 }

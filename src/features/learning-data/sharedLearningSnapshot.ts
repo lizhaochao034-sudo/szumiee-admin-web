@@ -29,6 +29,11 @@ function mapCourse(course: SharedCourseDetail): CourseRecord {
   }
 }
 
+/** 回读指定课程，将持久化任务同步到两个共享视图。 */
+export async function loadSharedCourse(courseId: string): Promise<CourseRecord> {
+  return mapCourse(await source.getCourse(courseId, new AbortController().signal))
+}
+
 /** 使用数据库的路线状态和更新时间构建看板记录。 */
 function mapRoute(route: SharedRouteDetail): RouteRecord {
   const content = {

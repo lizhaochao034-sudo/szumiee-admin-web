@@ -1,4 +1,4 @@
-export type Task = { task_id: string; name: string; description: string; estimated_minutes: number; counts_toward_progress: boolean; no: number; displayNo?: string }
+export type Task = { task_id: string; name: string; description: string; estimated_minutes: number; counts_toward_progress: boolean; no: number; displayNo?: string; revision?: string }
 export type Chapter = { chapter_id: string; name: string; no: number; displayNo?: string; tasks: Task[]; description?: string; references?: Array<{ name: string; url: string }>; resource_ids?: string[] }
 export type CourseContent = { name: string; description: string; chapters: Chapter[]; level?: string; cohort_ids?: string[]; material_notes?: string; web_url?: string; disk_url?: string; resource_ids?: string[]; materials?: Array<{ name: string; url: string | null }> }
 export type CourseVersion = { version: number; content: CourseContent }

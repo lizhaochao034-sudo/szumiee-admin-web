@@ -1,6 +1,6 @@
 export type SharedCourse = { course_id: string; name: string; description: string | null; status: string; updated_at: string; chapter_count: number }
 export type SharedRoute = { route_id: string; name: string; description: string | null; period: string; status: string; updated_at: string; course_count: number }
-type SharedTask = { task_id: string; name: string; no: string; description: string | null; estimated_minutes: number; counts_toward_progress: boolean }
+type SharedTask = { task_id: string; revision: string; name: string; no: string; description: string | null; estimated_minutes: number; counts_toward_progress: boolean }
 export type SharedCourseDetail = SharedCourse & {
   level?: string | null
   periods?: string[]
@@ -92,15 +92,48 @@ async function writeRoute(method: 'POST' | 'PUT', path: string, payload: SharedR
   return route
 }
 
-export type LearningCapabilities = { can_create_course: boolean; can_write_routes: boolean }
+export type SharedTaskInput = { name: string; description: string; estimated_minutes: number; counts_toward_progress: boolean }
+
+/** 写入指定章节中的任务，保留接口返回的业务校验提示。 */
+async function writeTask(courseId: string, chapterId: string, operation:
+  | { method: 'POST'; payload: SharedTaskInput & { task_id: string } }
+  | { method: 'PUT'; taskId: string; payload: SharedTaskInput & { expected_revision: string } }
+  | { method: 'DELETE'; taskId: string; payload: { expected_revision: string } }) {
+  const path = 'courses/' + encodeURIComponent(courseId) + '/chapters/' + encodeURIComponent(chapterId) + '/tasks'
+  const resource = operation.method === 'POST' ? path : path + '/' + encodeURIComponent(operation.taskId)
+  const uncertain = '无法确认任务写入结果，请重试或刷新核对。'
+  const response = await fetch('/api/auth/learning/' + resource, {
+    method: operation.method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(operation.payload),
+  }).catch(() => { throw new Error(uncertain) })
+  if (response.ok) return
+  if (response.status === 401) throw new Error('登录已失效，请重新登录。')
+  if (response.status === 403) throw new Error('当前账号无权编辑共享课程任务。')
+  const messages: Record<number, string> = {
+    404: '该课程、章节或任务已不存在，请刷新核对。',
+    409: '任务数据有冲突，请刷新后重新核对。',
+    422: '请检查任务信息后再提交。',
+    503: '共享任务暂时无法保存，请稍后重试。',
+  }
+  if (!messages[response.status]) throw new Error(uncertain)
+  const body = await response.json().catch(() => null) as { detail?: unknown } | null
+  throw new Error(typeof body?.detail === 'string' && body.detail.trim() ? body.detail : messages[response.status])
+}
+
+export type LearningCapabilities = { can_create_course: boolean; can_write_routes: boolean; can_write_tasks: boolean }
 
 /** 提供共享课程写入及课程、路线查询。 */
 export const sharedLearningRepository = {
   capabilities: async (signal: AbortSignal): Promise<LearningCapabilities> => {
     const value = await read<Partial<LearningCapabilities> | null>('capabilities', signal)
-    return { can_create_course: value?.can_create_course === true, can_write_routes: value?.can_write_routes === true }
+    return {
+      can_create_course: value?.can_create_course === true,
+      can_write_routes: value?.can_write_routes === true,
+      can_write_tasks: value?.can_write_tasks === true,
+    }
   },
   createCourse,
+  writeTask,
   createRoute: (payload: SharedRouteDraft) => writeRoute('POST', 'routes', payload),
   saveRouteDraft: (id: string, payload: SharedRouteDraft, expectedUpdatedAt: string) =>
     writeRoute('PUT', 'routes/' + encodeURIComponent(id) + '/draft', { ...payload, expected_updated_at: expectedUpdatedAt }),

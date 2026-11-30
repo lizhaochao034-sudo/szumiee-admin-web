@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useBeforeUnload, useBlocker, useSearchParams } from 'react-router'
 import CourseLibrary from '../../features/course-library/CourseLibrary'
 import SharedCourseCreateForm from '../../features/course-library/SharedCourseCreateForm'
-import { loadSharedLearningSnapshot, sharedRouteDraft, sharedSnapshotRepository as repo } from '../../features/learning-data/sharedLearningSnapshot'
+import { loadSharedCourse, loadSharedLearningSnapshot, sharedRouteDraft, sharedSnapshotRepository as repo } from '../../features/learning-data/sharedLearningSnapshot'
 import { sharedLearningRepository, type LearningCapabilities } from '../../features/learning-data/sharedCourseRepository'
 import type { LearningSnapshot, RouteContent, RouteRecord } from '../../features/learning-data/types'
 import RouteManagement from '../../features/learning-routes/RouteManagement'
@@ -59,6 +59,16 @@ export default function SharedLearningWorkspace() {
     return () => { document.title = '卓工协会 · 综合管理后台' }
   }, [heading])
 
+  async function reloadCourse(id: string) {
+    const course = await loadSharedCourse(id)
+    setResult((previous) => {
+      if (!previous?.snapshot) return previous
+      return { ...previous, snapshot: { ...previous.snapshot,
+        courses: previous.snapshot.courses.map((record) => record.course_id === id ? course : record),
+      } }
+    })
+  }
+
   function updateRoute(route: RouteRecord) {
     setResult((value) => {
       if (!value?.snapshot) return value
@@ -89,11 +99,24 @@ export default function SharedLearningWorkspace() {
   function chooseCourse(courseId?: string) {
     const next = new URLSearchParams(params)
     next.set('view', 'courses')
+    next.delete('chapter')
     if (courseId) next.set('course', courseId)
     else next.delete('course')
     setParams(next)
   }
 
+  function chooseChapter(chapterId?: string) {
+    const next = new URLSearchParams(params)
+    if (chapterId) next.set('chapter', chapterId)
+    else next.delete('chapter')
+    setParams(next)
+  }
+
+  function openRouteChapter({ courseId, chapterId, routeId }: { courseId: string; chapterId: string; routeId: string }) {
+    setParams({ view: 'courses', course: courseId, chapter: chapterId, route: routeId })
+  }
+
+  const canWriteTasks = capabilities?.can_write_tasks === true
   const tabs = <nav className={styles.tabs} aria-label="学习路径视图">
     <Button type={courses ? 'text' : 'primary'} aria-pressed={!courses} onClick={() => chooseView(false)}>路线管理</Button>
     <Button type={courses ? 'primary' : 'text'} aria-pressed={courses} onClick={() => chooseView(true)}>课程库</Button>
@@ -105,9 +128,10 @@ export default function SharedLearningWorkspace() {
     {loadError && <Alert type="error" title={loadError} action={<Button autoInsertSpace={false} onClick={() => void refresh()}>重试</Button>} />}
     {!snapshot ? (loadError ? null : <Spin />) : courses ? <CourseLibrary readOnly snapshot={snapshot} repo={repo} refresh={refresh} onDirty={ignoreDirty} headerActions={tabs}
         selectedCourseId={params.get('course') ?? undefined} onSelectCourse={chooseCourse}
+        selectedChapterId={params.get('chapter') ?? undefined} onSelectChapter={chooseChapter} canWriteSharedTasks={canWriteTasks} reloadSharedCourse={reloadCourse}
         onCreateShared={capabilities?.can_create_course === true ? () => { setCreatedName(''); setCreating(true) } : undefined} /> :
         <RouteManagement readOnly snapshot={snapshot} repo={repo} refresh={refresh} onDirty={setRouteDirty} headerActions={tabs}
-          sharedDraftActions={routeActions} selectedRouteId={params.get('route') ?? undefined} onSelectRoute={(id) => setParams({ route: id })} />}
+          sharedDraftActions={routeActions} onEditSharedChapter={canWriteTasks ? openRouteChapter : undefined} selectedRouteId={params.get('route') ?? undefined} onSelectRoute={(id) => setParams({ route: id })} />}
     <Modal open={blocker.state === 'blocked'} title="离开路线编辑？" okText="放弃并离开" cancelText="继续编辑"
       onOk={() => blocker.proceed?.()} onCancel={() => blocker.reset?.()}>
       当前路线有未保存的修改。

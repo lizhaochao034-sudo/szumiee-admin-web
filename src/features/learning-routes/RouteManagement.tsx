@@ -25,6 +25,7 @@ type Props = {
   onSelectRoute?: (id: string) => void
   onCreateCourse?: (target: { routeId: string; stageId: string }) => void
   onEditCourse?: (target: { courseId: string; chapterId: string; routeId: string; version: number }) => void
+  onEditSharedChapter?: (target: { courseId: string; chapterId: string; routeId: string }) => void
   pendingCourse?: { routeId: string; stageId: string; courseId: string; version: number }
   onPendingCourseHandled?: () => void
 }
@@ -36,7 +37,7 @@ const { Text, Title } = Typography
 const emptyRoute: RouteContent = { name: '', period: '', description: '', stages: [] }
 
 /** 管理学习路线列表、草稿和独立的本地发布快照。 */
-export default function RouteManagement({ snapshot, repo, refresh, onDirty, headerActions, readOnly = false, sharedDraftActions, selectedRouteId, onSelectRoute, onCreateCourse, onEditCourse, pendingCourse, onPendingCourseHandled }: Props) {
+export default function RouteManagement({ snapshot, repo, refresh, onDirty, headerActions, readOnly = false, sharedDraftActions, selectedRouteId, onSelectRoute, onCreateCourse, onEditCourse, onEditSharedChapter, pendingCourse, onPendingCourseHandled }: Props) {
   const [routeId, setRouteId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [createError, setCreateError] = useState<string>()
@@ -318,6 +319,7 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
       readOnly={shared ? !canEdit && !editor : readOnly} shared={shared} disabled={busy} selection={focusCourse}
       onCreateCourse={local && displayedId && onCreateCourse ? (stageId) => onCreateCourse({ routeId: displayedId, stageId }) : undefined}
       enableEdit={canEdit && !editor && activeRoute ? () => switchEditor(activeRoute) : undefined}
+      onEditSharedChapter={displayedId && onEditSharedChapter ? (target) => onEditSharedChapter({ ...target, routeId: displayedId }) : undefined}
       onEditChapter={local && displayedId && onEditCourse ? (target) => onEditCourse({ ...target, routeId: displayedId }) : undefined} />
       : <div className="lr-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无学习路线">
         <Button type="primary" disabled={!canCreate || busy} onClick={openCreate}>新建路线</Button>

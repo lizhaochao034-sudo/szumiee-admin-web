@@ -150,3 +150,15 @@
 .sharedTaskDetails { overflow-wrap: anywhere; }
 .sharedTaskDetails p { margin: 3px 0 0; }
 @media (max-width: 600px) { .sharedFields { grid-template-columns: minmax(0, 1fr); } }
+
+.taskPanelHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 4px; }
+.sharedTaskRow:has(.sharedTaskActions) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.sharedTaskActions :global(.ant-btn) { padding-inline: 4px; }
+.taskForm, .taskFormFields { display: grid; gap: 12px; }
+.taskFormFields { min-width: 0; border: 0; margin: 0; padding: 0; }
+.taskFormFields > label:not(:global(.ant-checkbox-wrapper)) { display: grid; gap: 4px; }
+.taskFormFields :global(.ant-input-number) { width: 100%; }
+@media (max-width: 600px) {
+  .sharedTaskRow:has(.sharedTaskActions) { grid-template-columns: auto minmax(0, 1fr); }
+  .sharedTaskActions { grid-column: 2; justify-self: end; }
+}
