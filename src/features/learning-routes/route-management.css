@@ -1,4 +1,15 @@
-/* Learning route workbench: individually scrollable stage, course and detail columns. */
+/**
+ * @fileoverview 路线工作区与受众弹窗的样式：工具栏、三栏看板、表单、表格与新建路线弹窗，
+ * 共享路线与本地演示共用。
+ *
+ * .learning-routes 用 container-type: inline-size 建立容器查询上下文，文件末尾的 800px 与
+ * 400px 两档容器查询依次把三栏看板收成两列和单列；1080px×600px 以上的固定工作区
+ * （.learning-routes--fixed）改用 flex 分配高度，保证只有课程详情正文滚动。
+ * 受众与新建路线弹窗经 Portal 渲染，样式按 .lr-* 类名直接生效。
+ */
+
+/* 阶段、课程和详情三列分别滚动，避免长列表把其他列挤出视口。 */
+/* 主题色变量：描边、正文、次要文字与强调色。 */
 .learning-routes {
   --lr-line: #e7e0ef;
   --lr-ink: #344054;
@@ -54,23 +65,27 @@
 .lr-required { color: #a8071a; }
 .lr-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* 三栏看板：阶段与课程两列定宽，详情列占满剩余空间。 */
 .lr-board { display: grid; grid-template-columns: 200px 200px minmax(0, 1fr); gap: 10px; min-width: 0; }
 .lr-panel {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* 面板高度随视口伸缩，同时给出下限，避免窄屏被压扁。 */
   height: max(320px, calc(100dvh - 222px));
   border: 1px solid var(--lr-line);
   border-radius: 10px;
   background: white;
   overflow: clip;
 }
+/* 预览弹窗里改用更矮的高度上限，避免整页被遮住。 */
 .lr-preview .lr-panel { height: min(60dvh, 540px); }
 .lr-colhead, .lr-detail-head { margin: 0; padding: 9px 12px; border-bottom: 1px solid var(--lr-line); min-height: 42px; }
 .lr-colhead { background: #faf8fd; font-weight: 600; font-size: 16px; }
 .lr-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 11px 14px; }
 .lr-detail-head h2 { margin: 0; font-size: 18px; line-height: 1.5; font-weight: 650; overflow-wrap: anywhere; }
 .lr-detail-head p { margin: 0; font-size: 13px; color: var(--lr-muted); }
+/* 可伸缩的滚动区必须同时限定最小高度，flex 布局下才会真正滚动。 */
 .lr-scroll { flex: 1 1 0; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: 8px; }
 .lr-detail > .lr-scroll { padding: 12px 14px; }
 .lr-choices { display: grid; min-width: 0; gap: 6px; }
@@ -87,6 +102,7 @@
   font-size: 15px;
   line-height: 1.6;
 }
+/* 选中项用左侧内阴影竖条标记，不改变尺寸以免列表抖动。 */
 .lr-choices .ant-btn[aria-pressed='true'] { background: #f0ebf8; border-color: #d5c6e7; box-shadow: inset 3px 0 #8063aa; color: var(--lr-accent); }
 .lr-choice-suffix { display: block; margin-top: 2px; font-size: 13px; color: var(--lr-muted); }
 .lr-panel-empty { margin: 0; padding: 12px; color: var(--lr-muted); }
@@ -130,12 +146,26 @@
 .lr-tasks li + li { border-top: 1px solid var(--lr-line); }
 .lr-course-description { padding: 8px 10px; border: 1px solid var(--lr-line); border-radius: 8px; }
 .lr-course-description summary { cursor: pointer; color: var(--lr-accent); }
+.lr-course-extras {
+  --lr-card-surface: #f9f6fd;
+  --lr-card-border: #e6dcf0;
+  --lr-card-title: #55387a;
+  --lr-card-tint: #eee6f8;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.lr-course-extras a { color: var(--lr-card-title); text-decoration: underline; text-underline-offset: 3px; }
+.lr-course-extras a:hover { color: #382054; }
+.lr-course-extras a:focus-visible { outline: 2px solid #8866b5; outline-offset: 3px; }
 .lr-fields label, .lr-stage-edit label, .lr-select-field, .lr-dialog-fields { display: grid; gap: 4px; min-width: 0; }
 .lr-select-field > .ant-select, .lr-upgrade > .ant-select { width: 100%; min-width: 0; }
 .lr-upgrade { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
 .lr-dialog-fields { gap: 12px; }
+/* 统一键盘焦点描边，覆盖按钮、折叠标题与可聚焦区域。 */
 .learning-routes :is(button, summary, [tabindex]):focus-visible { outline: 2px solid #8866b5; outline-offset: -2px; }
 
+/* 容器查询 800px：看板收成两列，详情独占一行。 */
 @container (max-width: 800px) {
   .lr-board { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .lr-panel, .lr-preview .lr-panel { height: auto; }
@@ -143,6 +173,7 @@
   .lr-detail { grid-column: 1 / -1; }
 }
 
+/* 容器查询 400px：看板单列，标题与工具栏允许换行。 */
 @container (max-width: 400px) {
   .lr-header { flex-wrap: wrap; }
   .lr-board { grid-template-columns: minmax(0, 1fr); }
@@ -186,3 +217,21 @@
 .lr-create-modal .ant-modal-footer { padding: 16px 26px; margin: 0; background: #faf9fc; border-top: 1px solid #e6e4ee; }
 .lr-create-modal .ant-modal-footer .ant-btn { min-height: 38px; }
 .lr-create-modal .ant-modal-footer .ant-btn-primary { background: linear-gradient(100deg, #3659a5, #684296); }
+
+/* 宽屏工作区按实际工具栏和提示内容分配看板空间，课程详情正文独立滚动。 */
+@media (min-width: 1080px) and (min-height: 600px) {
+  .learning-routes--fixed { flex: 1; min-height: 0; }
+  .learning-routes--fixed > :not(.lr-board) { flex-shrink: 0; }
+  .learning-routes--fixed > .lr-board {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: clamp(140px, 16%, 200px) clamp(140px, 16%, 200px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .learning-routes--fixed > .lr-board > .lr-panel { grid-column: auto; height: auto; min-height: 0; }
+  .learning-routes--fixed > .lr-board > .lr-panel > :not(.lr-scroll) { flex-shrink: 0; }
+  .learning-routes--fixed > .lr-board > .lr-panel > .lr-scroll { flex: 1 1 0; max-height: none; overflow: hidden auto; }
+  .learning-routes--fixed > .lr-board > .lr-detail > .lr-scroll {
+    padding-block-end: calc(var(--admin-agent-clearance) - 16px);
+  }
+}

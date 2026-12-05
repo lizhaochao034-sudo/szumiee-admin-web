@@ -1,7 +1,25 @@
-import { sharedLearningRepository as source, type SharedCourseDetail, type SharedPage, type SharedRouteDetail } from './sharedCourseRepository'
-import { STAGE_LEVELS, type CourseRecord, type LearningRepository, type LearningSnapshot, type RouteContent, type RouteRecord } from './types'
+/**
+ * @fileoverview 将共享学习 API 的摘要和详情转换为课程库及路线看板使用的数据记录。
+ *
+ * 共享库没有固定课程版本：课程详情直接放进 databaseContent，versions 保持为空；
+ * 路线引用统一使用版本号 0 表示当前内容。服务端状态原样写入 databaseStatus，
+ * 只有 disabled 额外写入 status，供课程库筛选可用课程。
+ */
 
-/** 读取完整目录，让课程搜索和路线引用数覆盖所有服务端分页。 */
+import { sharedLearningRepository as source, type SharedCourse, type SharedCourseDetail, type SharedPage, type SharedRoute, type SharedRouteDetail } from './sharedCourseRepository'
+import { STAGE_LEVELS, type CourseRecord, type RouteContent, type RouteRecord } from './types'
+
+/**
+ * 逐页读取完整摘要目录，按服务端偏移量推进。
+ *
+ * 搜索、状态筛选和引用统计都需要覆盖全部条目，因此循环读取直到 next_offset 为 null；
+ * 任一页失败直接向上抛出，由调用方放弃本次目录。
+ *
+ * @param load 接收当前偏移量的单页读取函数。
+ * @param signal 视图离开后用于取消后续分页的信号。
+ * @returns 按服务端顺序合并后的摘要。
+ * @throws 任一页的请求失败时抛出接口错误。
+ */
 async function readDirectory<T>(load: (offset: number, signal: AbortSignal) => Promise<SharedPage<T>>, signal: AbortSignal) {
   const items: T[] = []
   let offset: number | null = 0
@@ -13,6 +31,17 @@ async function readDirectory<T>(load: (offset: number, signal: AbortSignal) => P
   return items
 }
 
+/**
+ * 将共享课程详情转换为学习组件的课程模型。
+ *
+ * 共享库不提供固定版本，内容写入 databaseContent 且 versions 留空，draft 恒为 null；
+ * 只有 disabled 会同步到 status，其余状态仅保留在 databaseStatus。
+ * 章节与任务的 no 是界面排序位置，displayNo 保留服务端展示编号，描述缺失时补空字符串。
+ * 任务的 requirement 为 null 时原样保留，供界面展示尚未设置的状态。
+ *
+ * @param course 数据库返回的课程详情。
+ * @returns 可用于展示章节、任务及资料的课程记录。
+ */
 function mapCourse(course: SharedCourseDetail): CourseRecord {
   return {
     course_id: course.course_id, draft: null, versions: [],
@@ -29,12 +58,31 @@ function mapCourse(course: SharedCourseDetail): CourseRecord {
   }
 }
 
-/** 回读指定课程，将持久化任务同步到两个共享视图。 */
-export async function loadSharedCourse(courseId: string): Promise<CourseRecord> {
-  return mapCourse(await source.getCourse(courseId, new AbortController().signal))
+/**
+ * 读取一门课程的明细，供课程详情和路线右栏查看当前章节资料。
+ *
+ * 省略 signal 时使用不会被中断的独立信号，便于脱离视图单独回读。
+ *
+ * @param courseId 共享课程 ID。
+ * @param signal 取消过期请求的信号，省略时用于独立回读。
+ * @returns 含章节、任务和资料的课程记录。
+ * @throws 接口失败时抛出用户可见的读取错误。
+ */
+export async function loadSharedCourse(courseId: string, signal = new AbortController().signal): Promise<CourseRecord> {
+  return mapCourse(await source.getCourse(courseId, signal))
 }
 
-/** 使用数据库的路线状态和更新时间构建看板记录。 */
+/**
+ * 以数据库状态构建看板记录，保留更新时间供草稿写入校验。
+ *
+ * status 为 active 或 published 时视为已发布：内容放入 published、draft 留空；
+ * 其余状态把详情当作草稿。未知阶段等级直接报错，避免静默丢弃该阶段及其课程。
+ * 课程引用统一使用版本号 0 表示共享库当前内容。
+ *
+ * @param route 路线详情，包含课程顺序和阶段。
+ * @returns 统一的路线记录。
+ * @throws 接口返回未知阶段时抛出错误，避免静默遗漏课程。
+ */
 function mapRoute(route: SharedRouteDetail): RouteRecord {
   const content = {
     name: route.name, period: route.period, description: route.description ?? '',
@@ -53,45 +101,131 @@ function mapRoute(route: SharedRouteDetail): RouteRecord {
     updated_at: route.updated_at, databaseStatus: route.status }
 }
 
-/** 将共享 API 数据转换为演示组件使用的工作区模型。 */
-export async function loadSharedLearningSnapshot(signal: AbortSignal): Promise<LearningSnapshot> {
-  const routes = await readDirectory(source.listRoutes, signal)
-  const courses = await readDirectory(source.listCourses, signal)
-  const snapshot: LearningSnapshot = { routes: [], courses: [] }
-  // 逐条读取，避免小规模开发库的连接隧道瞬间承受大量并发请求。
-  for (const { route_id } of routes) snapshot.routes.push(mapRoute(await source.getRoute(route_id, signal)))
-  for (const { course_id } of courses) snapshot.courses.push(mapCourse(await source.getCourse(course_id, signal)))
-  return snapshot
+/**
+ * 读取课程摘要，供目录搜索、状态筛选和节数展示。
+ *
+ * 直接使用接口字段，章节数与状态从摘要读取，不逐门请求详情。
+ *
+ * @param signal 取消目录请求的信号。
+ * @returns 各页课程摘要。
+ */
+export function loadSharedCourseDirectory(signal: AbortSignal): Promise<SharedCourse[]> {
+  return readDirectory(source.listCourses, signal)
 }
 
-/** 数组顺序为草稿中的阶段与课程顺序，后端统一落库。 */
-function routePayload(content: RouteContent) {
+/**
+ * 逐条读取路线详情，供课程库在后台统计引用。
+ *
+ * 路线目录只含摘要，而引用统计需要阶段内的课程 ID，因此按目录顺序串行读取详情，
+ * 以限制并发请求量。
+ *
+ * @param signal 切换视图时用于取消引用统计的信号。
+ * @returns 含各阶段课程引用的路线记录。
+ * @throws 路线目录或任一详情读取失败时抛出错误，由课程库单独重试。
+ */
+export async function loadSharedRouteReferences(signal: AbortSignal): Promise<RouteRecord[]> {
+  const routes = await readDirectory(source.listRoutes, signal)
+  const records: RouteRecord[] = []
+  for (const { route_id } of routes) records.push(mapRoute(await source.getRoute(route_id, signal)))
+  return records
+}
+
+/**
+ * 读取路线摘要并构建可供列表展示的记录。
+ *
+ * 用空阶段数组复用 mapRoute，使列表与详情共用同一套状态判定；
+ * 阶段和课程在选中路线后由 loadSharedRoute 单独读取。
+ *
+ * @param signal 离开路线视图时用于取消分页的信号。
+ * @returns 含路线名称、状态和期次的目录记录。
+ */
+export async function loadSharedRouteDirectory(signal: AbortSignal): Promise<RouteRecord[]> {
+  return (await readDirectory<SharedRoute>(source.listRoutes, signal)).map((route) => mapRoute({ ...route, stages: [] }))
+}
+
+/**
+ * 仅读取选中的共享路线，供看板显示及草稿编辑。
+ *
+ * 返回记录的 updated_at 会作为后续保存的并发标记，因此必须随记录一起保留。
+ *
+ * @param routeId 目录中的目标路线 ID。
+ * @param signal 切换路线时用于取消请求的信号。
+ * @returns 含阶段、课程和写入校验时间的路线。
+ * @throws 读取失败或阶段格式不受支持时抛出错误。
+ */
+export async function loadSharedRoute(routeId: string, signal: AbortSignal): Promise<RouteRecord> {
+  return mapRoute(await source.getRoute(routeId, signal))
+}
+
+/**
+ * 将课程摘要转为路线编排可用的课程目录。
+ *
+ * 只保留名称和状态，章节留空由右栏另行读取；status 同样只透传 disabled，
+ * 编排时据此过滤停用课程。
+ *
+ * @param course 课程列表接口返回的摘要。
+ * @returns 用于名称展示和可用状态筛选的课程记录。
+ */
+export function mapRouteCourseSummary(course: SharedCourse): CourseRecord {
+  return {
+    course_id: course.course_id, draft: null, versions: [],
+    status: course.status === 'disabled' ? 'disabled' : undefined,
+    databaseStatus: course.status,
+    databaseContent: { name: course.name, description: course.description ?? '', chapters: [] },
+  }
+}
+
+/**
+ * 转换路线草稿的写入载荷，维持管理员设置的阶段与课程顺序。
+ *
+ * 只有传入已持久化的阶段 ID 集合时才提交 stage_id：已有阶段回传原 ID，
+ * 新阶段提交 null 交由服务端分配；课程只提交 ID 与前置关系，不携带演示用的版本号。
+ *
+ * @param content 编辑中的路线草稿。
+ * @param persistedStageIds 保存时传入已有阶段的 ID 集合，新阶段交由服务端分配 ID。
+ * @returns 符合共享路线接口契约的请求体。
+ */
+function routePayload(content: RouteContent, persistedStageIds?: ReadonlySet<string>) {
   return {
     name: content.name,
     period: content.period,
     description: content.description,
-    stages: content.stages.map(({ level, courses }) => ({
+    stages: content.stages.map(({ stage_id, level, courses }) => ({
+      ...(persistedStageIds && { stage_id: persistedStageIds.has(stage_id) ? stage_id : null }),
       level,
       courses: courses.map(({ course_id, prerequisite_id }) => ({ course_id, prerequisite_id })),
     })),
   }
 }
 
-/** 共享路线草稿写入，返回持久化的路线和并发校验时间。 */
+/**
+ * 共享路线草稿写入，返回持久化的路线和并发校验时间。
+ *
+ * 返回值经 mapRoute 转换，updated_at 已更新为本次写入后的时间，供下次保存使用。
+ */
 export const sharedRouteDraft = {
+    /**
+     * 创建共享路线草稿并回收服务端分配的 ID 和更新时间。
+     *
+     * 响应缺少 route_id 或 updated_at 时由写入层判为失败，草稿不会被保存。
+     *
+     * @param content 新路线名称、期次及初始阶段。
+     * @returns 持久化后的路线详情。
+     * @throws 创建失败或响应不完整时抛出接口错误。
+     */
   create: async (content: RouteContent) => mapRoute(await source.createRoute(routePayload(content))),
-  save: async (id: string, content: RouteContent, expectedUpdatedAt: string) =>
-    mapRoute(await source.saveRouteDraft(id, routePayload(content), expectedUpdatedAt)),
-}
-
-async function unavailable(): Promise<never> {
-  throw new Error('共享库暂未提供此操作。')
-}
-
-/** 为工作区组件提供共享数据读取，其他操作由对应接口单独接入。 */
-export const sharedSnapshotRepository: LearningRepository = {
-  load: () => loadSharedLearningSnapshot(new AbortController().signal),
-  saveCourse: unavailable, listResourceOptions: unavailable, loadAudienceOptions: unavailable,
-  previewAudience: unavailable, setCourseDisabled: unavailable, deleteCourse: unavailable,
-  saveRoute: unavailable, deleteRoute: unavailable,
+    /**
+     * 保存既有草稿，以编辑开始时的更新时间检测并发写入。
+     *
+     * 他人先保存时服务端返回 409，本次内容不会写入，界面需重新读取草稿后再编辑。
+     *
+     * @param id 要保存的路线 ID。
+     * @param content 编辑完成后的草稿内容。
+     * @param expectedUpdatedAt 服务端最近一次返回的更新时间。
+     * @param persistedStageIds 编辑前已持久化的阶段 ID。
+     * @returns 包含新校验时间的路线详情。
+     * @throws 冲突、权限不足或其他写入失败时抛出接口错误。
+     */
+  save: async (id: string, content: RouteContent, expectedUpdatedAt: string, persistedStageIds: ReadonlySet<string>) =>
+    mapRoute(await source.saveRouteDraft(id, routePayload(content, persistedStageIds), expectedUpdatedAt)),
 }

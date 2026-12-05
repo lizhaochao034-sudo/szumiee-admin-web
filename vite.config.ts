@@ -1,3 +1,5 @@
+/** 配置 React 构建插件与开发服务器的管理员 API 代理。 */
+
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 

@@ -1,12 +1,22 @@
+/**
+ * @fileoverview 路线编排组件（RouteArrangement）的课程行、编排控件与调整弹窗样式。
+ *
+ * 课程行右侧的操作菜单绝对定位在行内，选择与编辑共用的按钮预留内边距，避免长标题被遮挡；
+ * 编排控件默认横向排列，列宽不足时折行，「应用调整」按钮用强调色的浅底强调可操作状态。
+ * 本文件不设断点，列数切换由 route-management.css 的容器查询统一控制。
+ */
+
 .lr-course-row {
   position: relative;
   min-width: 0;
 }
 
+/* 选择与编辑共用同一个按钮，右侧留出行菜单的宽度。 */
 .lr-course-row .lr-course-row-select-edit.ant-btn {
   padding-inline-end: 42px;
 }
 
+/* 行菜单固定在行尾，纵向按 inset-block 自适应行高。 */
 .lr-course-row .lr-course-row-menu.ant-btn {
   position: absolute;
   inset-block: 9px;
@@ -19,10 +29,12 @@
   padding: 0;
 }
 
+/* 双类名提高优先级，把通用网格的多列布局强制改为单列。 */
 .lr-course-arrangement.lr-course-arrangement {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* 编排控件换行排列，底部对齐，方便与输入框对齐。 */
 .lr-arrangement-controls {
   display: flex;
   flex-wrap: wrap;
@@ -39,6 +51,7 @@
   max-width: 76px;
 }
 
+/* 只有存在可应用的调整时才用强调底色，禁用态保持默认外观。 */
 .lr-arrangement-apply.ant-btn:not(:disabled) {
   color: var(--lr-accent);
   background: #f0ebf8;

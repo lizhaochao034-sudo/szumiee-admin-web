@@ -1,3 +1,10 @@
+/**
+ * @fileoverview 渲染独立课程编辑器的资料关联、章节参考链接与资料定位。
+ *
+ * 候选资料由 CourseEditor 通过 LearningRepository.listResourceOptions 读取后传入，本组件不直接请求；
+ * 下载按钮用资源记录的 sample_text 生成 data URL，不访问真实文件。
+ */
+
 import { DownloadOutlined, EnvironmentOutlined, LinkOutlined, SearchOutlined } from '@ant-design/icons'
 import { Alert, Button, Checkbox, Empty, Form, Input, Modal, Popconfirm, Space, Spin } from 'antd'
 import { useId, useState } from 'react'
@@ -5,14 +12,26 @@ import type { Chapter, LearningResource } from '../learning-data/types'
 import { safeResourceUrl } from './courseEditorModel'
 import styles from './CourseLibrary.module.css'
 
+/** 资料候选的加载状态：undefined 表示仍在读取，error 表示读取失败。 */
 type ResourceState = { options: LearningResource[]; error?: string } | undefined
+
+/** 章节参考链接，结构与 Chapter.references 的元素一致。 */
 type Reference = NonNullable<Chapter['references']>[number]
+
+/** 资料选择区共用的属性：候选状态、已选 ID、禁用标志与选择回调。 */
 type LibraryProps = { state: ResourceState; selected: string[]; disabled: boolean; onChange: (ids: string[]) => void }
 
-/** 查询并勾选资料库文件，保留搜索结果之外的选择。 */
+/**
+ * 按名称、文件名或目录过滤候选资料供勾选。
+ *
+ * 过滤只影响显示列表，已选 ID 即使不在结果中也保持不变，搜索后不会丢失此前的选择。
+ *
+ * @param props 候选集状态、已选 ID、禁用标志及选中项变更回调。
+ */
 function ResourcePicker({ state, selected, disabled, onChange }: LibraryProps) {
   const [query, setQuery] = useState('')
   const term = query.trim().toLocaleLowerCase()
+  // 名称、文件名或所在目录任一命中即保留，方便按目录名一次筛出整批资料。
   const results = state?.options.filter((item) => [item.name, item.file_name, item.directory].some((field) => field.toLocaleLowerCase().includes(term)))
   if (!state) return <Spin size="small" />
   if (state.error) return <Alert type="error" showIcon title="资料库加载失败" description={state.error} />
@@ -27,7 +46,14 @@ function ResourcePicker({ state, selected, disabled, onChange }: LibraryProps) {
   </div>
 }
 
-/** 在模拟资料库中展示已关联文件，并提供示例下载和目录定位。 */
+/**
+ * 列出已关联的资料，并提供示例下载与目录定位。
+ *
+ * 没有关联资料时返回 null；候选集未就绪时显示加载态，关联 ID 在候选中找不到时保留占位，
+ * 避免静默丢弃引用。
+ *
+ * @param props 资料候选集状态与已关联的资料 ID。
+ */
 function LinkedFiles({ state, selected }: Pick<LibraryProps, 'state' | 'selected'>) {
   const [located, setLocated] = useState<LearningResource>()
   if (!selected.length) return null
@@ -35,6 +61,7 @@ function LinkedFiles({ state, selected }: Pick<LibraryProps, 'state' | 'selected
   return <>
     <ul className={styles.resourceList}>
       {selected.map((id) => {
+        // 关联的资料可能已在资料库中删除，找不到时保留 ID 占位而不隐藏该行。
         const item = state.options.find((resource) => resource.resource_id === id)
         return <li key={id}>
           {item ? <>
@@ -56,8 +83,15 @@ function LinkedFiles({ state, selected }: Pick<LibraryProps, 'state' | 'selected
   </>
 }
 
-/** 展示课程已有文件，并提供课程级资料库关联。 */
+/**
+ * 组合课程已有资料与可折叠的资料库选择区。
+ *
+ * 已选 ID 由父组件持有，本组件只通过 onChange 回传新的列表；候选加载失败时在选择区显示错误提示。
+ *
+ * @param props 候选集状态、已关联 ID、禁用标志及选择变更回调。
+ */
 export function CourseResourceLibrary(props: LibraryProps) {
+
   return <>
     {props.selected.length > 0 && <section className={styles.resourcePanel} aria-label="课程已有资料">
       <h3>课程已有资料</h3>
@@ -70,22 +104,44 @@ export function CourseResourceLibrary(props: LibraryProps) {
   </>
 }
 
-/** 维护当前章节的参考链接及资料库引用，弹窗确认后才应用选择。 */
+/**
+ * 维护章节参考链接与资料库关联。
+ *
+ * 链接编辑和资料选择都在弹窗中使用独立草稿，确认后才通过 onChange 覆盖章节字段，取消不会改动正文。
+ *
+ * @param props 当前章节、候选集状态、禁用标志及章节补丁回调。
+ */
 export function ChapterResources({ chapter, state, disabled, onChange }: {
   chapter: Chapter; state: ResourceState; disabled: boolean; onChange: (patch: Partial<Chapter>) => void
 }) {
   const id = useId()
   const [link, setLink] = useState<(Reference & { index?: number })>()
+  // 用独立的选择草稿支持取消弹窗，确认后才覆盖现有引用。
   const [selection, setSelection] = useState<string[]>()
   const [error, setError] = useState('')
+  // 旧章节可能缺少 references 或 resource_ids，统一按空数组渲染。
   const links = chapter.references ?? []
   const selected = chapter.resource_ids ?? []
 
+  /**
+   * 打开资料链接编辑对话框。
+   *
+   * 每次打开都清空上一轮错误提示；带 index 时表示修改既有链接。
+   *
+   * @param value 链接草稿及其可选原始索引。
+   */
   function editLink(value: Reference & { index?: number }) {
     setLink(value)
     setError('')
   }
 
+  /**
+   * 校验并保存链接草稿。
+   *
+   * 名称和地址缺一不可，失败时保留弹窗与输入供修正；通过后按有无 index 追加或替换链接。
+   *
+   * @returns 校验结果已应用到章节草稿后完成，无返回值。
+   */
   function saveLink() {
     if (!link || disabled) return
     const name = link.name.trim()
