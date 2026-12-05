@@ -1,3 +1,13 @@
+/*
+ * 管理员登录页样式，对应 LoginPage.tsx 的 .admin-login 两栏骨架。
+ *
+ * 宽屏按 1.08fr / 1fr 分栏：左侧 .login-brand 放会标与宣传语，右侧 .login-panel 放表单；
+ * 两列都用 minmax(0, …) 约束，长文案不会撑破栅格。间距用 clamp() 随视口缩放，
+ * 720px 以下整体改为单列，品牌区退化为页眉并隐藏 .login-brand__story 与副标题。
+ * 类名采用 BEM 风格，block__element 与登录页 JSX 中的类名一一对应。
+ */
+
+/* 两栏骨架：min-height 先写 vh 兜底，再用 svh 覆盖，避免移动端地址栏收放时页面抖动。 */
 .admin-login {
   min-height: 100vh;
   min-height: 100svh;
@@ -5,6 +15,7 @@
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
 }
 
+/* 品牌区：会标、标题和宣传文字的纵向布局。 */
 .login-brand {
   display: flex;
   flex-direction: column;
@@ -24,6 +35,7 @@
 .login-brand__description, .login-brand__caption { color: #665872; font-size: .86rem; line-height: 1.65; }
 .login-brand__caption { font-size: .75rem; }
 
+/* 装饰插画：轨道、底板与学士帽分层绘制。 */
 .login-art { height: 11rem; position: relative; margin-top: 1.5rem; }
 .login-art__orbit {
   width: 15.6rem;
@@ -93,6 +105,7 @@
   background: currentColor;
 }
 
+/* 表单区限制输入宽度，错误提示随表单排列。 */
 .login-panel { display: grid; place-items: center; padding: clamp(1.5rem, 4vw, 3.75rem); }
 .login-panel__content { width: min(100%, 21.25rem); }
 .login-panel__header { margin-bottom: 1.65rem; }

@@ -1,3 +1,11 @@
+/**
+ * @fileoverview 组织后台框架，协调桌面侧栏、移动导航、面包屑、账号菜单与 Agent 浮窗。
+ *
+ * 菜单层级、路由路径和栏目文案全部来自 app/navigation.ts，本文件只负责把它们转换成菜单项；
+ * 页面正文由 react-router 的 Outlet 渲染，受保护路由的注册见 app/AppRoutes.tsx。
+ * 桌面侧栏和移动抽屉共用同一份菜单数据，避免两套导航各写一遍文案。
+ */
+
 import {
   Alert,
   Avatar,
@@ -7,9 +15,12 @@ import {
   Dropdown,
   Layout,
   Menu,
+  Modal,
 } from 'antd'
 import type { MenuProps } from 'antd'
+import { isLearningPrototypePreview } from '../../features/learning-progress/previewMode'
 import {
+  BellOutlined,
   BookOutlined,
   ContactsOutlined,
   DashboardOutlined,
@@ -19,6 +30,7 @@ import {
   MenuOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  QuestionCircleOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
   TeamOutlined,
@@ -30,22 +42,42 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { adminNavigation, dashboardPath, findAdminPage, sidebarSettings, type AdminNavItem, type AdminPage } from '../../app/navigation'
 import { useAdminSession } from '../../features/auth/session'
 import logo from '../../shared/assets/association-logo.jpg'
+import AdminAgentChat from './AdminAgentChat'
 import styles from './AdminLayout.module.css'
 
 const { Header, Sider, Content } = Layout
+/** 菜单图标键，取值须与 app/navigation.ts 的 AdminIcon 一致，iconMap 要覆盖全部键。 */
 type IconName = 'dashboard' | 'learning' | 'people' | 'mail' | 'certificate' | 'folder' | 'agent' | 'settings'
+/** 菜单图标表，把导航配置中的图标名解析成图标组件，桌面侧栏和移动抽屉共用。 */
 const iconMap: Record<IconName, ReactNode> = {
   dashboard: <DashboardOutlined />, learning: <BookOutlined />, people: <TeamOutlined />, mail: <MailOutlined />,
   certificate: <SafetyCertificateOutlined />, folder: <FolderOpenOutlined />, agent: <ContactsOutlined />, settings: <SettingOutlined />,
 }
 
-/** 将导航配置转换为 Ant Design 菜单项，供桌面侧栏和移动 Drawer 共用。 */
+/**
+ * 将单个页面配置转换为菜单项，key 直接使用路由路径。
+ *
+ * 路径同时承担选中判定与点击跳转，无需另建一份菜单键到路由的映射。
+ *
+ * @param page 后台页面及其路由路径。
+ * @returns 以路由路径为键的 Ant Design 菜单项。
+ */
 function pageMenuItem(page: AdminPage) {
   return { key: page.path, icon: page.icon ? iconMap[page.icon as IconName] : undefined, label: page.title }
 }
 
+/** 单个菜单项的类型，用于约束递归转换函数的返回值。 */
 type MenuItem = NonNullable<NonNullable<MenuProps['items']>[number]>
 
+/**
+ * 递归转换导航节点，保留分组与可展开子菜单的差异。
+ *
+ * 页面节点以路径为 key；分组交给 Ant Design 渲染成不可点击的标题；子菜单保留自身 key，
+ * 供受控的 openKeys 在进入子页面时自动展开。转换只在模块加载时执行一次。
+ *
+ * @param item 后台导航树中的任一节点。
+ * @returns 供桌面侧栏和移动抽屉共用的菜单项。
+ */
 function buildMenuItem(item: AdminNavItem): MenuItem {
   if (item.kind === 'page') return pageMenuItem(item)
   const children = item.children.map(buildMenuItem)
@@ -53,13 +85,17 @@ function buildMenuItem(item: AdminNavItem): MenuItem {
   return { key: item.key, icon: iconMap[item.icon], label: item.title, children }
 }
 
+/** 模块加载时展开一次导航树，侧栏、折叠态和移动抽屉复用同一份结果。 */
 const menuItems = adminNavigation.map(buildMenuItem)
+/** 个人设置不参与主导航的展开状态，单独成组固定在侧栏底部。 */
 const settingsMenuItems = [pageMenuItem(sidebarSettings)]
 
 /**
  * 渲染管理员后台的统一页面框架。
  *
- * 桌面端固定 224px 侧栏和 76px 顶栏，窄屏下通过 Drawer 展开同一份导航，内容区域使用 Outlet 承载当前路由页面。
+ * 桌面端使用可折叠侧栏，窄屏改用抽屉复用同一份菜单；顶栏显示由导航配置推导的面包屑，
+ * 登出失败的提示也挂在顶栏。右侧正文由 react-router 的 Outlet 渲染，
+ * 右下角的 Agent 浮窗跟随框架常驻。
  */
 export default function AdminLayout() {
   const location = useLocation()
@@ -69,6 +105,10 @@ export default function AdminLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const current = findAdminPage(location.pathname)
+  const learningProgress = current?.page.path === '/learning/progress'
+  const prototypePreview = learningProgress && isLearningPrototypePreview()
+  const [previewInfo, setPreviewInfo] = useState<'todos' | 'guide'>()
+  // 受控展开的分组与当前路径一起保存，路由变化时据此补开目标分组。
   const [menuState, setMenuState] = useState(() => ({
     pathname: location.pathname,
     keys: current?.submenuKey ? [current.submenuKey] : [],
@@ -82,10 +122,20 @@ export default function AdminLayout() {
     const keys = targetGroup && !openKeys.includes(targetGroup) ? [...openKeys, targetGroup] : openKeys
     setMenuState({ pathname: location.pathname, keys })
   }
-  const breadcrumbItems = current
-    ? [{ title: <Link to={dashboardPath}>管理后台</Link> }, ...current.parents.map((title) => ({ title })), { title: current.page.title }]
+  // 面包屑固定从“管理后台”根节点开始，再接栏目父级和当前页；未登记路径与 AdminNotFound 一样显示“页面不存在”。
+  const breadcrumbItems = learningProgress
+    ? [{ title: <Link to={dashboardPath}>管理后台</Link> }, { title: current.detailTitle ?? current.page.title }]
+    : current
+    ? [{ title: <Link to={dashboardPath}>管理后台</Link> }, ...current.parents.map((title) => ({ title })), { title: current.page.title }, ...(current.detailTitle ? [{ title: current.detailTitle }] : [])]
     : [{ title: <Link to={dashboardPath}>管理后台</Link> }, { title: '页面不存在' }]
 
+  /**
+   * 跳转到点击的菜单项对应的页面，移动端同时收起抽屉。
+   *
+   * 分组节点没有路由，查找失败时直接忽略，避免把分组 key 当成地址。
+   *
+   * @param event 菜单点击事件，key 为候选页面路径。
+   */
   function handleMenuClick({ key }: { key: string }) {
     const destination = findAdminPage(key)?.page.path
     if (!destination) return
@@ -93,16 +143,29 @@ export default function AdminLayout() {
     setDrawerOpen(false)
   }
 
+  /**
+   * 提交登出，失败时把错误留在顶栏提示里。
+   *
+   * 组件不在此处清空身份，登出成功的跳转由会话层完成，失败后菜单仍可继续操作。
+   */
   async function handleLogout() {
     setLogoutError('')
     try { await logout() } catch { setLogoutError('退出登录失败，请稍后重试。') }
   }
 
+  /** 账号下拉菜单：身份只读展示，退出登录就地处理失败。 */
   const accountMenu: MenuProps['items'] = [
     { key: 'identity', disabled: true, label: identity.role, icon: <UserOutlined /> },
     { type: 'divider' },
     { key: 'logout', label: '退出登录', icon: <LogoutOutlined />, onClick: handleLogout },
   ]
+  /**
+   * 渲染主导航菜单，展开状态由 menuState 控制。
+   *
+   * 折叠态不传 openKeys，子菜单改由 Ant Design 浮层展示，避免展开的分组撑开窄侧栏。
+   *
+   * @param compact 是否按折叠侧栏布局展示。
+   */
   function renderNavigation(compact = false) {
     return (
       <Menu
@@ -119,10 +182,16 @@ export default function AdminLayout() {
     )
   }
 
+  /**
+   * 渲染与主导航独立的个人设置菜单，选中态与主导航共用当前路径。
+   *
+   * @param compact 是否按折叠侧栏布局展示。
+   */
   function renderSettings(compact = false) {
     return <Menu className={styles.settings} mode="inline" inlineCollapsed={compact} items={settingsMenuItems} selectedKeys={selectedKeys} onClick={handleMenuClick} aria-label="个人导航" />
   }
 
+  // 品牌区和账号入口同时出现在侧栏与移动抽屉，抽成变量复用同一套文案和结构。
   const brand = (
     <div className={styles.brand}>
       <img src={logo} alt="卓越医学工程师协会会标" />
@@ -138,8 +207,9 @@ export default function AdminLayout() {
     </Dropdown>
   )
 
+  // 侧栏只挂桌面端；移动抽屉复用同一份菜单和账号入口，二者开合状态互不影响。
   return (
-    <Layout className={styles.layout}>
+    <Layout className={[styles.layout, learningProgress && styles.learningProgress, current?.detailTitle && learningProgress && styles.learningDetail, prototypePreview && styles.prototypePreview].filter(Boolean).join(' ')}>
       <Sider id="admin-sidebar" className={styles.sidebar} width={224} collapsedWidth={76} collapsed={collapsed} theme="light" trigger={null}>
         <div className={collapsed ? styles.compact : undefined}>
           <div className={styles.sidebarHeading}>
@@ -156,9 +226,19 @@ export default function AdminLayout() {
           {logoutError && <Alert className={styles.alert} type="error" showIcon title={logoutError} />}
           <Button className={styles.mobileToggle} type="text" aria-label="打开导航菜单" icon={<MenuOutlined />} onClick={() => setDrawerOpen(true)} />
           <Breadcrumb items={breadcrumbItems} />
+          {prototypePreview && <div className={styles.prototypeMeta}>
+            <span>UI 展示原型</span><time dateTime="2026-10-20">2026 年 10 月 20 日 · 周二</time>
+            <Button type="text" aria-label="查看管理待办" icon={<BellOutlined />} onClick={() => setPreviewInfo('todos')} />
+            <Button type="text" aria-label="原型导览" icon={<QuestionCircleOutlined />} onClick={() => setPreviewInfo('guide')} />
+          </div>}
         </Header>
         <Content className={styles.content}><main><Outlet /></main></Content>
       </Layout>
+      {/* 管理员身份改变时重建浮窗，避免沿用上一位管理员的草稿。 */}
+      {!prototypePreview && <AdminAgentChat key={identity.id} />}
+      {prototypePreview && <Modal open={Boolean(previewInfo)} title={previewInfo === 'todos' ? '管理待办' : '原型导览'} footer={null} onCancel={() => setPreviewInfo(undefined)}>
+        {previewInfo === 'todos' ? '样例暂无待办事项。' : '可从学习情况名单进入学员详情，查看课程、学习动态和徽章。'}
+      </Modal>}
       <Drawer className={styles.drawer} title="卓工协会" placement="left" size={280} open={drawerOpen} onClose={() => setDrawerOpen(false)}>
         {profile}
         {renderNavigation()}

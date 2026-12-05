@@ -1,3 +1,4 @@
+// TypeScript 构建入口，分别检查浏览器源码和 Node.js 配置。
 {
   "files": [],
   "references": [

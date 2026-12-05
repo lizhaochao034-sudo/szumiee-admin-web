@@ -1,3 +1,11 @@
+/**
+ * @fileoverview 编辑独立课程的章节、任务与资料关联。
+ *
+ * 正文由父组件持有并通过 onChange 回写，本组件既不保存也不提交；资料候选来自注入的
+ * LearningRepository.listResourceOptions，校验与序号整理复用 courseEditorModel.ts。
+ * 共享课程由 SharedCourseDetails 展示，不经过本编辑器。
+ */
+
 import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, PlusOutlined } from '@ant-design/icons'
 import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Popconfirm, Select, Space } from 'antd'
 import { useEffect, useId, useState } from 'react'
@@ -6,6 +14,7 @@ import { moveItem, renumber, safeResourceUrl, validateCourseEditor } from './cou
 import { ChapterResources, CourseResourceLibrary } from './CourseResources'
 import styles from './CourseLibrary.module.css'
 
+/** 课程编辑器的属性：正文与变更回调由父组件持有，资料候选随 repo 注入。 */
 type Props = {
   content: CourseContent
   repo: LearningRepository
@@ -16,14 +25,23 @@ type Props = {
   onChange: (content: CourseContent) => void
 }
 
-/** 编辑课程基本信息、章节与任务。章节切换保留同一缓冲区内的所有修改。 */
+/**
+ * 维护独立课程正文草稿的表单、章节目录与任务列表。
+ *
+ * 章节和任务只在本地草稿中增删改，保存与版本处理交给父组件；disabled 为真时整体只读，
+ * validationMode 存在时才计算并展示校验提示。
+ *
+ * @param props 正文、资料仓库、初始章节、编辑权限、校验模式、期次候选与变更回调。
+ */
 export default function CourseEditor({ content, repo, initialChapterId, disabled, validationMode, periodOptions, onChange }: Props) {
   const id = useId()
   const [chapterId, setChapterId] = useState(initialChapterId)
   const [selectedChapters, setSelectedChapters] = useState<string[]>([])
   const [resources, setResources] = useState<{ options: LearningResource[]; error?: string }>()
+  // 入口章节可能来自旧链接，仅在首次渲染时判断一次，后续编辑不再重新计算。
   const [chapterEntryMissing] = useState(() => Boolean(initialChapterId && !content.chapters.some((item) => item.chapter_id === initialChapterId)))
 
+  // 切换资料仓库时忽略先前仓库尚未返回的结果。
   useEffect(() => {
     let current = true
     void repo.listResourceOptions().then(
@@ -41,24 +59,83 @@ export default function CourseEditor({ content, repo, initialChapterId, disabled
   const selected = content.chapters.filter((item) => selectedChapters.includes(item.chapter_id))
   const selectedTaskCount = selected.reduce((count, item) => count + item.tasks.length, 0)
   const taskCount = content.chapters.reduce((count, item) => count + item.tasks.length, 0)
+  // 是否显示校验结果由父组件决定，草稿编辑阶段不提前标红。
   const errors = validationMode ? validateCourseEditor(content, validationMode) : undefined
+  /**
+   * 查询字段错误文案。
+   *
+   * 键必须与 courseEditorModel.ts 中的登记键一致，章节和任务使用各自的 ID。
+   *
+   * @param key 校验使用的字段名或实体 ID。
+   * @returns 错误文案，无错误时返回 undefined。
+   */
   const error = (key: string) => errors?.get(key)?.message
+  /**
+   * 合并课程字段并回写父组件。
+   *
+   * 课程级字段（名称、等级、期次、简介、链接）经由它更新，使正文保持受控并同步给父组件。
+   *
+   * @param fields 本次修改的课程字段。
+   */
   const patch = (fields: Partial<CourseContent>) => onChange({ ...content, ...fields })
+  /**
+   * 替换章节数组并按当前顺序重排序号。
+   *
+   * 新增、删除、移动章节以及章节设置都经过这里，避免界面序号与实际顺序脱节。
+   *
+   * @param chapters 当前排序的章节列表。
+   */
   const setChapters = (chapters: CourseContent['chapters']) => patch({ chapters: renumber(chapters) })
+  /**
+   * 合并当前章节的字段改动。
+   *
+   * 章节资料面板通过它写回，找不到当前章节时静默忽略。
+   *
+   * @param fields 本次修改的章节字段。
+   */
   const patchChapter = (fields: Partial<CourseContent['chapters'][number]>) => {
     if (chapter) setChapters(content.chapters.map((item) => item.chapter_id === chapter.chapter_id ? { ...item, ...fields } : item))
   }
+  /**
+   * 替换当前章节的任务数组。
+   *
+   * 任务数组整体替换，交由 setChapters 统一重排任务序号。
+   *
+   * @param tasks 当前排序的任务列表。
+   */
   const setTasks = (tasks: Task[]) => patchChapter({ tasks })
+  /**
+   * 按 ID 更新当前章节中的任务。
+   *
+   * 任务设置弹窗的每个输入都立即回写草稿，关闭弹窗不触发保存。
+   *
+   * @param taskId 要更新的任务 ID。
+   * @param fields 本次修改的任务字段。
+   */
   const patchTask = (taskId: string, fields: Partial<Task>) => {
     if (chapter) setTasks(chapter.tasks.map((task) => task.task_id === taskId ? { ...task, ...fields } : task))
   }
 
+  /**
+   * 打开指定章节，未指定时返回章节目录。
+   *
+   * 同时清除任务弹窗目标，并把正文区域滚回顶部，避免停留在上一章的滚动位置。
+   *
+   * @param nextId 要打开的章节 ID，省略时关闭章节视图。
+   */
   function openChapter(nextId?: string) {
     setChapterId(nextId)
     setTaskId(undefined)
     document.getElementById(id + '-body')?.closest('[role="region"]')?.scrollTo({ top: 0 })
   }
 
+  /**
+   * 从草稿中移除目标章节，并同步选中状态。
+   *
+   * 单章删除与批量删除共用；删除的正是当前章节时回到目录，避免停在不存在的章节上。
+   *
+   * @param ids 要移除的章节 ID。
+   */
   function deleteChapters(ids: string[]) {
     const deleted = new Set(ids)
     setChapters(content.chapters.filter((item) => !deleted.has(item.chapter_id)))
@@ -66,6 +143,7 @@ export default function CourseEditor({ content, repo, initialChapterId, disabled
     if (chapterId && deleted.has(chapterId)) openChapter()
   }
 
+  // 进入章节视图后折叠课程基本信息，把空间让给任务列表。
   const basicInfo = (
     <details key={chapter ? 'task-info' : 'directory-info'} className={styles.courseInfo} open={!chapter}>
       <summary>课程基本信息</summary>
@@ -98,6 +176,7 @@ export default function CourseEditor({ content, repo, initialChapterId, disabled
     </details>
   )
 
+  // 课程级资料选择器在目录视图与章节视图复用同一份节点。
   const library = <CourseResourceLibrary state={resources} selected={content.resource_ids ?? []} disabled={disabled}
     onChange={(resource_ids) => patch({ resource_ids })} />
 
@@ -257,6 +336,13 @@ export default function CourseEditor({ content, repo, initialChapterId, disabled
   )
 }
 
+/**
+ * 显示任务名称、预计用时、说明与进度开关。
+ *
+ * 每项输入都立即写回课程草稿，弹窗上的“完成”只负责关闭。
+ *
+ * @param props DOM ID 前缀、任务、错误查询及任务字段更新函数。
+ */
 function TaskFields({ id, task, error, patchTask }: {
   id: string; task: Task; error: (key: string) => string | undefined; patchTask: (taskId: string, fields: Partial<Task>) => void
 }) {
@@ -278,7 +364,13 @@ function TaskFields({ id, task, error, patchTask }: {
   )
 }
 
-/** 为章节和任务提供可用键盘操作的排序按钮。 */
+/**
+ * 提供章节或任务的上移、下移按钮。
+ *
+ * 按钮只有图标，靠 aria-label 与 title 提供可读名称；首项与末项按位置禁用。
+ *
+ * @param props 无障碍标签、当前位置、列表长度、禁用标志及移动回调。
+ */
 function OrderActions({ label, index, total, disabled, move }: {
   label: string; index: number; total: number; disabled: boolean; move: (offset: -1 | 1) => void
 }) {

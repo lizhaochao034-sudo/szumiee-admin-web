@@ -1,3 +1,14 @@
+/*
+ * Vite 脚手架示例页的样式，当前后台入口不加载本文件。
+ *
+ * src/main.tsx 只引入 index.css，App.tsx 也不引用本文件，因此 .counter、.hero、
+ * #center、#next-steps 这些选择器不会参与管理后台的样式计算。示例页的标记已不在
+ * 仓库中，这些规则仅用于对照脚手架模板或重新启用示例页。
+ * 布局策略：宽屏横向分区、窄屏改为纵向并压缩间距，全文件只用 1024px 一个断点；
+ * 类名与 #root 下的示例页 DOM 对应，没有 React 组件引用它们。
+ */
+
+/* 示例计数按钮：描边取自 accent 变量，悬停与键盘聚焦分别给出反馈。 */
 .counter {
   font-size: 16px;
   padding: 5px 10px;
@@ -17,6 +28,7 @@
   }
 }
 
+/* 示例首页插画叠放：底图在普通流中，标识通过绝对定位叠在其上。 */
 .hero {
   position: relative;
 
@@ -56,6 +68,7 @@
   }
 }
 
+/* 主展示区居中，窄屏压缩内容间距。 */
 #center {
   display: flex;
   flex-direction: column;
@@ -70,6 +83,7 @@
   }
 }
 
+/* 资源链接区：宽屏并排，窄屏改为纵向分区。 */
 #next-steps {
   display: flex;
   border-top: 1px solid var(--border);
@@ -95,6 +109,7 @@
   }
 }
 
+/* 资料区在宽屏用右侧分隔线与其他分区隔开，窄屏改为下边框。 */
 #docs {
   border-right: 1px solid var(--border);
 
@@ -104,6 +119,7 @@
   }
 }
 
+/* 链接列表在窄屏换成两列换行，单行内居中排布。 */
 #next-steps ul {
   list-style: none;
   padding: 0;
@@ -153,6 +169,7 @@
   }
 }
 
+/* 示例页尾的留白与边线装饰。 */
 #spacer {
   height: 88px;
   border-top: 1px solid var(--border);
@@ -161,6 +178,7 @@
   }
 }
 
+/* 页尾分隔线两端的描边三角，用伪元素绘制，不额外增加 DOM。 */
 .ticks {
   position: relative;
   width: 100%;

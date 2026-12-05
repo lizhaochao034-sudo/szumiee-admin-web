@@ -1,15 +1,31 @@
+/**
+ * @fileoverview 本地演示工作区的路线管理：切换路线、编辑草稿、校验并发布，以及维护受众。
+ *
+ * 数据全部经注入的 LearningRepository 读写（本地实现为 ../learning-data/localRepository.ts），
+ * 保存与发布最终落到 repo.saveRoute；发布前用 ../learning-data/validation.ts 的
+ * validateRoute 校验名称、阶段与先修关系。写操作互斥执行，失败通过页面提示呈现。
+ * 课程编排委托给 RouteArrangement，新建课程与章节维护经回调交给外层导航。
+ */
+
 import { DownOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons'
-import { Alert, Button, Dropdown, Empty, Input, Modal, Select, Spin, Typography } from 'antd'
+import { Alert, Button, Dropdown, Empty, Input, Modal, Typography } from 'antd'
 import type { ReactNode } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { LearningRepository, LearningSnapshot, RouteAudience, RouteAudienceOptions, RouteContent, RouteRecord } from '../learning-data/types'
-import { sharedCoursePeriod } from '../learning-data/sharedCourseRepository'
 import { validateRoute } from '../learning-data/validation'
 import RouteArrangement, { type RouteArrangementHandle } from './RouteArrangement'
 import { AudienceMatchCheck, AudiencePicker } from './RouteAudienceDialogs'
-import { studentNames, useAudiencePreview } from './audience-preview'
+import { useAudiencePreview } from './audience-preview'
+import CreateRouteDialog from './RouteDraftDialog'
+import { PreviewAudience, ReleaseDialog } from './RoutePublicationDialogs'
 import './route-management.css'
 
+/**
+ * 路线工作区的输入契约。
+ *
+ * readOnly 关闭本地写入；onCreateCourse 与 onEditCourse 供外层跳转到课程编辑；
+ * pendingCourse 表示从课程库返回后待追加的课程。
+ */
 type Props = {
   snapshot: LearningSnapshot
   repo: LearningRepository
@@ -17,27 +33,38 @@ type Props = {
   onDirty: (dirty: boolean) => void
   headerActions?: ReactNode
   readOnly?: boolean
-  sharedDraftActions?: {
-    create: (content: RouteContent) => Promise<RouteRecord>
-    save: (id: string, content: RouteContent, expectedUpdatedAt: string) => Promise<RouteRecord>
-  }
   selectedRouteId?: string
   onSelectRoute?: (id: string) => void
   onCreateCourse?: (target: { routeId: string; stageId: string }) => void
   onEditCourse?: (target: { courseId: string; chapterId: string; routeId: string; version: number }) => void
-  onEditSharedChapter?: (target: { courseId: string; chapterId: string; routeId: string }) => void
   pendingCourse?: { routeId: string; stageId: string; courseId: string; version: number }
   onPendingCourseHandled?: () => void
 }
+/**
+ * 本地草稿的编辑状态。
+ *
+ * initial 是本次编辑的基线，用于判断是否有未保存修改；expectedUpdatedAt 保留路线记录的
+ * 更新时间，本地仓储的 saveRoute 不做并发校验，保存时不会提交它。
+ */
 type Editor = { id: string; initial: RouteContent; content: RouteContent; expectedUpdatedAt?: string }
+/** 只读预览弹窗的标题与内容。 */
 type Preview = { title: string; content: RouteContent }
+/** 正在进行的写操作，用于按钮 loading 与全局禁用。 */
 type Operation = 'draft' | 'publish' | 'delete' | 'create'
 
 const { Text, Title } = Typography
+/** 路线既无草稿也无已发布内容时使用的编辑基线。 */
 const emptyRoute: RouteContent = { name: '', period: '', description: '', stages: [] }
 
-/** 管理学习路线列表、草稿和独立的本地发布快照。 */
-export default function RouteManagement({ snapshot, repo, refresh, onDirty, headerActions, readOnly = false, sharedDraftActions, selectedRouteId, onSelectRoute, onCreateCourse, onEditCourse, onEditSharedChapter, pendingCourse, onPendingCourseHandled }: Props) {
+/**
+ * 运行本地学习路线工作区。
+ *
+ * readOnly 时只读展示且不进入草稿编辑；编辑态以基线与当前内容的结构比较判断 dirty，
+ * 未应用的课程编排由 RouteArrangement 的 pending 单独上报后再合并成外层的未保存状态。
+ *
+ * @param props 本地数据快照、仓储、刷新与导航回调。
+ */
+export default function RouteManagement({ snapshot, repo, refresh, onDirty, headerActions, readOnly = false, selectedRouteId, onSelectRoute, onCreateCourse, onEditCourse, pendingCourse, onPendingCourseHandled }: Props) {
   const [routeId, setRouteId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [createError, setCreateError] = useState<string>()
@@ -45,9 +72,10 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
   const arrangement = useRef<RouteArrangementHandle>(null)
   const [infoOpen, setInfoOpen] = useState(false)
   const [draftEditor, setEditor] = useState<Editor | null>(null)
-  const shared = Boolean(sharedDraftActions)
-  const local = !readOnly && !shared
-  const canCreate = local || shared
+  // 只读入口只展示快照，所有本地写入（含新建）都要求 local。
+  const local = !readOnly
+  const canCreate = local
+  // 只读时即使残留草稿状态也不暴露给界面，保证渲染与写入入口一致。
   const editor = canCreate ? draftEditor : null
   const [preview, setPreview] = useState<Preview | null>(null)
   const [operation, setOperation] = useState<Operation | null>(null)
@@ -58,37 +86,52 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
   const [release, setRelease] = useState<Editor | null>(null)
   const [newCourseSelection, setNewCourseSelection] = useState<{ routeId: string; stageId: string; courseId: string; key: string }>()
   const [options, setOptions] = useState<{ repo: LearningRepository; value?: RouteAudienceOptions; error?: string }>()
+  // 只采用当前仓储返回的选项；切换仓储后，旧请求的结果直接忽略。
   const audienceOptions = options?.repo === repo ? options.value : undefined
   const optionsError = options?.repo === repo ? options.error : undefined
+  // 草稿按结构比较判断未保存修改；未应用的编排由 arrangementPending 另行上报。
   const dirty = editor !== null && JSON.stringify(editor.initial) !== JSON.stringify(editor.content)
   const busy = operation !== null
+  // 提交锁用 ref 立即生效，避免同一帧内的重复点击绕过异步的 busy 状态。
   const submitLock = useRef(false)
   const dirtyCallback = useRef(onDirty)
 
+  // 用 ref 转发最新的 onDirty，避免回调变化触发多余的 layout effect。
   useLayoutEffect(() => { dirtyCallback.current = onDirty }, [onDirty])
+  // 未保存状态包含未应用的编排；只读时始终报告为干净。
   useLayoutEffect(() => { dirtyCallback.current(canCreate && (dirty || arrangementPending)) }, [canCreate, dirty, arrangementPending])
+  // 卸载时复位，避免离开工作区后仍拦截导航。
   useLayoutEffect(() => () => dirtyCallback.current(false), [])
 
   const requestedRouteId = selectedRouteId ?? routeId
+  // 选中路线被删除后回退到首条路线，避免工作区空白。
   const activeRoute = snapshot.routes.find((route) => route.route_id === requestedRouteId) ?? snapshot.routes[0]
-  const canEdit = activeRoute && (local || Boolean(shared && activeRoute.databaseStatus === 'draft' && activeRoute.updated_at && activeRoute.draft))
+  const canEdit = activeRoute && local
+  // 进入编辑要求本地可写且存在路线；只读入口不显示编辑按钮。
   const content = editor?.content
+  // 编辑中的内容优先于快照，未保存修改才能持续显示。
   const displayed = content ?? activeRoute?.draft ?? activeRoute?.published
   const displayedId = editor?.id ?? activeRoute?.route_id
+  // 只有导航方指定的正是当前展示路线时才聚焦新课程，避免误切到其他路线。
   const focusCourse = newCourseSelection?.routeId === displayedId ? newCourseSelection : undefined
+  // 校验结果只在尝试发布后计算，编辑过程中不持续报错。
   const errors = content && check === 'publish' ? validateRoute(content, snapshot.courses) : []
+  // 名称缺失与 validateRoute 分开提示：保存草稿只要求名称非空。
   const nameMissing = Boolean(check && content && !content.name.trim())
   const published = editor ? snapshot.routes.find((route) => route.route_id === editor.id)?.published : activeRoute?.published
   const draft = content ?? activeRoute?.draft
   const displayedAudience = useAudiencePreview(repo, displayed?.audience, local && Boolean(displayed))
+  // 受众选项只在相关弹窗打开时按需读取，避免工作区首屏请求。
   const needOptions = local && (scopeOpen || matchOpen || Boolean(preview || release))
   const pendingStage = displayedId === pendingCourse?.routeId
     ? displayed?.stages.find(({ stage_id }) => stage_id === pendingCourse?.stageId) : undefined
   const pendingRecord = snapshot.courses.find(({ course_id }) => course_id === pendingCourse?.courseId)
   const pendingVersion = pendingRecord?.versions.find(({ version }) => version === pendingCourse?.version)
+  // 只有新课程属于当前路线、版本可用且尚未被引用时才允许追加。
   const canAdd = Boolean(pendingStage && pendingVersion && pendingRecord?.status !== 'disabled' &&
     !displayed?.stages.some(({ courses }) => courses.some(({ course_id }) => course_id === pendingCourse?.courseId)))
 
+  // 读取失败转为可展示的提示；active 标记丢弃关闭弹窗后返回的结果。
   useEffect(() => {
     if (!needOptions) return
     let active = true
@@ -99,6 +142,13 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     return () => { active = false }
   }, [needOptions, repo])
 
+  /**
+   * 切换当前路线。
+   *
+   * 先让 RouteArrangement 处理未应用的编排，再在确有未保存草稿时要求确认放弃。
+   *
+   * @param id 要打开的路线标识。
+   */
   function selectRoute(id: string) {
     if (submitLock.current || (id === displayedId && (!onSelectRoute || id === selectedRouteId))) return
     guardArrangement((transform) => {
@@ -113,15 +163,35 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
 
   type Transform = (value: RouteContent) => RouteContent
 
+  /**
+   * 在编排调整确认后执行后续操作。
+   *
+   * 没有挂载编排面板时直接以恒等转换继续，让回调签名保持一致。
+   *
+   * @param next 接收最终编排转换的后续操作。
+   */
   function guardArrangement(next: (transform: Transform) => void) {
     if (arrangement.current) arrangement.current.guard(next)
     else next((value) => value)
   }
 
+  /**
+   * 判断应用指定编排后是否仍有未保存改动。
+   *
+   * 先合并待应用的编排再比较，避免把「只差一次应用」误判为已保存。
+   *
+   * @param transform 待合入草稿的编排转换。
+   * @returns 草稿有改动时为真；尚未进入编辑时为 null。
+   */
   function hasRouteChanges(transform: Transform) {
     return editor && JSON.stringify(editor.initial) !== JSON.stringify(transform(editor.content))
   }
 
+  /**
+   * 在处理待应用编排后打开新建路线表单。
+   *
+   * 清除上一次的提交错误，已有草稿保留到用户确认创建为止。
+   */
   function openCreate() {
     if (submitLock.current) return
     guardArrangement(() => {
@@ -130,6 +200,13 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     })
   }
 
+  /**
+   * 从已有本地路线开启编辑。
+   *
+   * 优先使用已有草稿，缺少草稿时基于已发布内容，两者都没有则用空白路线占位。
+   *
+   * @param record 要编辑的本地路线记录。
+   */
   function switchEditor(record?: RouteRecord) {
     if (submitLock.current || !record || !canEdit) return
     const initial = record.draft ?? record.published ?? emptyRoute
@@ -139,6 +216,11 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     setNotice(null)
   }
 
+  /**
+   * 退出路线草稿编辑。
+   *
+   * 先处理待应用编排，草稿仍有改动时要求确认放弃。
+   */
   function exitEditor() {
     if (submitLock.current) return
     guardArrangement((transform) => {
@@ -149,11 +231,30 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     })
   }
 
+  /**
+   * 基于当前编辑内容应用一次不可变更新。
+   *
+   * 提交锁持有期间忽略编辑事件，避免写入途中的修改被随后返回的基线覆盖。
+   *
+   * @param transform 从当前草稿计算下一份内容的函数。
+   */
   function edit(transform: (content: RouteContent) => RouteContent) {
     if (submitLock.current) return
     setEditor((current) => current && { ...current, content: transform(current.content) })
   }
 
+  /**
+   * 互斥执行本地写入，并区分写入失败与写入后刷新失败。
+   *
+   * 写入成功后先更新编辑基线再刷新列表：即使刷新失败，也不会让已成功的写入被重复提交。
+   * 所有失败都转成 notice 提示，不向调用方抛出。
+   *
+   * @param mode 当前操作类型，用于显示提交状态。
+   * @param commit 持久化操作。
+   * @param afterCommit 写入成功后立即更新编辑基线的回调。
+   * @param text 写入成功后的反馈。
+   * @returns 写入和刷新结果均处理完成后的 Promise。
+   */
   async function perform(mode: Operation, commit: () => Promise<void>, afterCommit: () => void, text: string) {
     if (!local || submitLock.current) return
     submitLock.current = true
@@ -177,6 +278,15 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     }
   }
 
+  /**
+   * 保存草稿或进入发布确认，先合并尚未应用的课程编排。
+   *
+   * 两条路径共用同一份合并后的内容：保存草稿只要求名称非空，发布还要求
+   * ../learning-data/validation.ts 的 validateRoute 通过。校验不通过时保留 check 状态
+   * 让界面列出问题，草稿本身保持不变。
+   *
+   * @param mode 保存草稿或准备本地发布。
+   */
   function save(mode: 'draft' | 'publish') {
     if (!editor || submitLock.current || (mode === 'publish' && !local)) return
     guardArrangement((transform) => {
@@ -193,13 +303,16 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     })
   }
 
+  /**
+   * 提交本地路线并在写入成功后更新编辑状态。
+   *
+   * 发布成功后退出编辑并打开只读预览；保存草稿则以服务端接受的内容重置编辑基线。
+   *
+   * @param source 包含已应用编排的编辑快照。
+   * @param mode 保存草稿或发布到本地预览。
+   */
   function commit(source: Editor, mode: 'draft' | 'publish') {
     const { id, content } = source
-    if (sharedDraftActions && mode === 'draft' && source.expectedUpdatedAt) {
-      const stamp = source.expectedUpdatedAt
-      void writeShared('draft', () => sharedDraftActions.save(id, content, stamp))
-      return
-    }
     void perform(mode, () => repo.saveRoute(id, content, mode), () => {
       setCheck(null)
       setRouteId(id)
@@ -213,34 +326,14 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     }, mode === 'publish' ? '路线已在本地发布。' : '路线草稿已保存。')
   }
 
-  /** 使用服务端返回的规范草稿和并发标记作为再次编辑的基线。 */
-  async function writeShared(mode: 'create' | 'draft', write: () => Promise<RouteRecord>) {
-    if (submitLock.current) return
-    submitLock.current = true
-    setOperation(mode)
-    setCreateError(undefined)
-    setNotice(null)
-    try {
-      const record = await write()
-      if (!record.draft || !record.updated_at || record.databaseStatus !== 'draft') {
-        throw new Error('未返回可编辑的路线草稿，请重新打开工作区确认保存结果。')
-      }
-      setRouteId(record.route_id)
-      if (mode === 'create') onSelectRoute?.(record.route_id)
-      setEditor({ id: record.route_id, initial: record.draft, content: record.draft, expectedUpdatedAt: record.updated_at })
-      setCheck(null)
-      setCreateOpen(false)
-      setNotice({ type: 'success', text: mode === 'create' ? '学习路线已创建并保存为草稿。' : '路线草稿已保存。' })
-    } catch (error) {
-      const text = error instanceof Error ? error.message : '操作未完成，请重试。'
-      if (mode === 'create') setCreateError(text)
-      else setNotice({ type: 'error', text })
-    } finally {
-      setOperation(null)
-      submitLock.current = false
-    }
-  }
-
+  /**
+   * 将已确认的适用学员范围写入本地草稿。
+   *
+   * 与现有范围结构等价时不进入编辑态；原本没有受众、确认结果也为空时同样不写入，
+   * 避免产生无意义的草稿改动。无论是否写入都关闭选择弹窗。
+   *
+   * @param audience 学校、身份组、定向加入与排除规则。
+   */
   function applyAudience(audience: RouteAudience) {
     if (displayed && displayedId && !submitLock.current && JSON.stringify(displayed.audience) !== JSON.stringify(audience) &&
       (displayed.audience || Object.values(audience).some((ids) => ids.length))) {
@@ -250,6 +343,12 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     setScopeOpen(false)
   }
 
+  /**
+   * 把在课程库另行创建的指定版本追加到当前路线阶段。
+   *
+   * 只加入尚未被这条路线引用的课程，并重置「已翻开」状态以定位到新课程，
+   * 完成后回报导航方，由外层清除待处理标记。
+   */
   function addPendingCourse() {
     if (!pendingCourse || !pendingStage || !displayed || !canAdd || submitLock.current) return
     const { routeId: id, stageId, courseId, version } = pendingCourse
@@ -262,6 +361,13 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
     onPendingCourseHandled?.()
   }
 
+  /**
+   * 经用户确认后删除本地路线及其两份内容。
+   *
+   * 删除前用草稿或已发布名称拼出确认文案，未命名路线回退为「未命名路线」。
+   *
+   * @param record 包含删除提示所需名称和标识的路线。
+   */
   function remove(record: RouteRecord) {
     const name = record.draft?.name || record.published?.name || '未命名路线'
     if (!window.confirm('确定删除「' + name + '」？草稿和已发布内容都将被删除，此操作无法撤销。')) return
@@ -287,7 +393,7 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
         <Button className="lr-new-route" icon={<PlusOutlined />} disabled={!canCreate || busy} aria-label="新建学习路线" title="新建学习路线" onClick={openCreate} />
       </nav>
       {displayed && <div className="lr-tools">
-        {!shared && <Button disabled={!local || busy} onClick={() => setScopeOpen(true)}>适用学员{local && displayedAudience?.value ? ' · ' + displayedAudience.value.matchedStudentIds.length + '人' : ''}</Button>}
+        <Button disabled={!local || busy} onClick={() => setScopeOpen(true)}>适用学员{local && displayedAudience?.value ? ' · ' + displayedAudience.value.matchedStudentIds.length + '人' : ''}</Button>
         <Dropdown trigger={['click']} menu={{ items: [
           { key: 'published', label: published ? '已发布预览' : '尚未发布', disabled: !published },
           { key: 'draft', label: '草稿预览', disabled: !draft },
@@ -298,13 +404,14 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
         {editor ? <>
           <span className="lr-draft-state" aria-live="polite">{dirty ? '草稿有未保存修改' : '编辑草稿'}</span>
           <Button disabled={busy} onClick={exitEditor}>退出</Button>
-          <Button type={shared ? 'primary' : 'default'} loading={operation === 'draft'} disabled={busy} onClick={() => save('draft')}>保存草稿</Button>
+          <Button type="default" loading={operation === 'draft'} disabled={busy} onClick={() => save('draft')}>保存草稿</Button>
           {local && <Button type="primary" loading={operation === 'publish'} disabled={busy} onClick={() => save('publish')}>发布</Button>}
         </> : <Button type="primary" disabled={!canEdit || busy} onClick={() => switchEditor(activeRoute)}>编辑路线</Button>}
+        {/* 更多菜单按操作键打开信息、匹配检查或删除确认。 */}
         <Dropdown trigger={['click']} menu={{ items: [
           { key: 'info', label: '路线信息' },
-          ...(!shared ? [{ key: 'match', label: '匹配检查', disabled: !local }] : []),
-          ...(!shared && !editor && activeRoute ? [{ key: 'delete', label: '删除整条路线', danger: true, disabled: readOnly }] : []),
+          { key: 'match', label: '匹配检查', disabled: !local },
+          ...(!editor && activeRoute ? [{ key: 'delete', label: '删除整条路线', danger: true, disabled: readOnly }] : []),
         ], onClick: ({ key }) => {
           if (key === 'info') setInfoOpen(true)
           if (local && key === 'match') setMatchOpen(true)
@@ -316,10 +423,9 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
       {(errors.length > 0 || nameMissing) && <Alert type="error" showIcon title={check === 'publish' ? '请修正以下问题后发布' : '无法保存草稿'}
         description={<ul className="lr-errors">{(errors.length ? errors : ['请填写路线名称。']).map((error) => <li key={error}>{error}</li>)}</ul>} />}
     {displayed ? <RouteArrangement ref={arrangement} onPendingChange={setArrangementPending} key={focusCourse?.key ?? displayedId} content={displayed} courses={snapshot.courses} edit={editor ? edit : undefined}
-      readOnly={shared ? !canEdit && !editor : readOnly} shared={shared} disabled={busy} selection={focusCourse}
+      readOnly={readOnly} disabled={busy} selection={focusCourse}
       onCreateCourse={local && displayedId && onCreateCourse ? (stageId) => onCreateCourse({ routeId: displayedId, stageId }) : undefined}
       enableEdit={canEdit && !editor && activeRoute ? () => switchEditor(activeRoute) : undefined}
-      onEditSharedChapter={displayedId && onEditSharedChapter ? (target) => onEditSharedChapter({ ...target, routeId: displayedId }) : undefined}
       onEditChapter={local && displayedId && onEditCourse ? (target) => onEditCourse({ ...target, routeId: displayedId }) : undefined} />
       : <div className="lr-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无学习路线">
         <Button type="primary" disabled={!canCreate || busy} onClick={openCreate}>新建路线</Button>
@@ -345,12 +451,8 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
         <p className="lr-dialog-note">课程已独立保存。添加后仍需保存或发布路线。</p>
       </> : <Alert showIcon type="warning" title="当前路线或课程已变化" description="课程保留在课程库，可返回路线后重新选择。" />}
     </Modal>}
-    {canCreate && createOpen && <CreateRouteDialog routes={snapshot.routes} busy={busy} shared={shared} serverError={createError} close={() => setCreateOpen(false)} create={(next) => {
+    {canCreate && createOpen && <CreateRouteDialog routes={snapshot.routes} busy={busy} serverError={createError} close={() => setCreateOpen(false)} create={(next) => {
       if (dirty && !window.confirm('当前路线有未保存的修改。放弃修改并创建新路线？')) return
-      if (sharedDraftActions) {
-        void writeShared('create', () => sharedDraftActions.create(next))
-        return
-      }
       const id = crypto.randomUUID()
       void perform('create', () => repo.saveRoute(id, next, 'draft'), () => {
         setCreateOpen(false)
@@ -363,8 +465,8 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
       {content ?
         <div className="lr-fields">
           <label>路线名称 <span className="lr-required">*</span><Input required disabled={busy} status={nameMissing ? 'error' : undefined} maxLength={200} value={content.name} placeholder="例如：初阶学习路线" onChange={(event) => edit((value) => ({ ...value, name: event.target.value }))} /></label>
-          <label>适用期次 {!shared && <span className="lr-required">*</span>}<Input required={!shared} disabled={busy || shared} status={check === 'publish' && !content.period.trim() ? 'error' : undefined} value={content.period} placeholder="例如：2026-01" onChange={(event) => edit((value) => ({ ...value, period: event.target.value }))} /></label>
-          <label className="lr-full-width">路线说明<Input.TextArea maxLength={shared ? 2000 : undefined} disabled={busy} value={content.description} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(event) => edit((value) => ({ ...value, description: event.target.value }))} /></label>
+          <label>适用期次 <span className="lr-required">*</span><Input required disabled={busy} status={check === 'publish' && !content.period.trim() ? 'error' : undefined} value={content.period} placeholder="例如：2026-01" onChange={(event) => edit((value) => ({ ...value, period: event.target.value }))} /></label>
+          <label className="lr-full-width">路线说明<Input.TextArea disabled={busy} value={content.description} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(event) => edit((value) => ({ ...value, description: event.target.value }))} /></label>
         </div>
         : displayed && <div className="lr-info-summary">
           <Title level={4}>{displayed.name || '未命名路线'}</Title>
@@ -384,93 +486,4 @@ export default function RouteManagement({ snapshot, repo, refresh, onDirty, head
       </div>}
     </Modal>
   </section>
-}
-
-/** 创建独立的路线草稿，记录适用期次并可复用已有路线安排。 */
-function CreateRouteDialog({ routes, busy, shared, serverError, close, create }: {
-  routes: RouteRecord[]; busy: boolean; shared: boolean; serverError?: string; close: () => void; create: (content: RouteContent) => void
-}) {
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [sourceId, setSourceId] = useState('')
-  const [period, setPeriod] = useState<string>(shared ? sharedCoursePeriod : '')
-  const [checked, setChecked] = useState(false)
-  const trimmedName = name.trim()
-  const duplicate = routes.some(({ draft, published }) =>
-    [draft?.name, published?.name].some((existing) => existing?.trim() === trimmedName))
-  const error = !trimmedName ? '请填写路线名称。' : duplicate ? '路线名称已存在。' : undefined
-  const sources = routes.flatMap(({ route_id, draft, published }) => {
-    const source = draft ?? published
-    return source && (!shared || source.period === period) ? [{ value: route_id, label: '复用「' + source.name + '」的安排', source }] : []
-  })
-
-  function submit() {
-    if (busy) return
-    setChecked(true)
-    if (error) return
-    const source = sources.find(({ value }) => value === sourceId)?.source
-    const stages = source ? source.stages.map((stage) => ({ ...stage,
-      stage_id: crypto.randomUUID(), courses: stage.courses.map((course) => shared
-        ? { ...course, version: 0, prerequisite_id: null } : { ...course }),
-    })) : [{ stage_id: crypto.randomUUID(), level: '初阶' as const, courses: [] }]
-    create({ ...emptyRoute, name: trimmedName, period: period.trim(), description: description.trim(), stages })
-  }
-
-  return <Modal open centered width={600} className="lr-create-modal" title="新增学习路线"
-    cancelText="取消" okText="创建路线" onCancel={busy ? undefined : close} onOk={submit}
-    keyboard={!busy} mask={{ closable: !busy }} closable={!busy} confirmLoading={busy} cancelButtonProps={{ disabled: busy }}>
-    <form className="lr-create-fields" onSubmit={(event) => { event.preventDefault(); submit() }}>
-      {serverError && <Alert showIcon type="error" title={serverError} />}
-      <label>路线名称<Input autoFocus maxLength={200} disabled={busy} value={name}
-        status={checked && error ? 'error' : undefined} aria-invalid={Boolean(checked && error)}
-        onChange={(event) => setName(event.target.value)} /></label>
-      {checked && error && <span className="lr-create-error" role="alert">{error}</span>}
-      <label>创建方式<Select aria-label="创建方式" disabled={busy} value={sourceId}
-        onChange={setSourceId} options={[{ value: '', label: '新建空白路线' }, ...sources]} /></label>
-      <label>适用期次<Input placeholder="例如：2026-01" readOnly={shared} disabled={busy} value={period}
-        onChange={(event) => setPeriod(event.target.value)} /></label>
-      <label>路线说明<Input.TextArea rows={4} maxLength={shared ? 2000 : undefined} disabled={busy} value={description}
-        onChange={(event) => setDescription(event.target.value)} /></label>
-    </form>
-  </Modal>
-}
-
-/** 在草稿和已发布预览中显示各自的适用范围。 */
-function PreviewAudience({ repo, content, options }: { repo: LearningRepository; content: RouteContent; options?: RouteAudienceOptions }) {
-  const result = useAudiencePreview(repo, content.audience)
-  return <div className="lr-audience-impact" role="status">
-    {result?.value ? <>适用学员 · {result.value.matchedStudentIds.length} 人：{studentNames(result.value.matchedStudentIds, options)}</>
-      : result?.error ?? '正在计算适用学员…'}
-  </div>
-}
-
-/** 发布前核对预计覆盖人员，以及相对于已发布范围的变化。 */
-function ReleaseDialog({ content, published, repo, options, optionsError, busy, close, confirm }: {
-  content: RouteContent; published?: RouteContent | null; repo: LearningRepository; options?: RouteAudienceOptions; optionsError?: string
-  busy: boolean; close: () => void; confirm: () => void
-}) {
-  const next = useAudiencePreview(repo, content.audience)
-  const previous = useAudiencePreview(repo, published?.audience, Boolean(published))
-  const error = optionsError ?? next?.error ?? previous?.error
-  const nextIds = next?.value?.matchedStudentIds
-  const previousIds = published ? previous?.value?.matchedStudentIds : []
-  const added = nextIds?.filter((id) => !previousIds?.includes(id)) ?? []
-  const removed = previousIds?.filter((id) => !nextIds?.includes(id)) ?? []
-  const courses = content.stages.reduce((total, stage) => total + stage.courses.length, 0)
-  return <Modal open centered title="发布学习路线" cancelText="继续编辑" okText="确认发布" onCancel={busy ? undefined : close}
-    onOk={confirm} keyboard={!busy} mask={{ closable: !busy }} closable={!busy} cancelButtonProps={{ disabled: busy }}
-    confirmLoading={busy} okButtonProps={{ disabled: Boolean(error || !options || !nextIds || !previousIds) }}>
-    <div className="lr-dialog-fields">
-      <Title level={4}>{content.name}</Title>
-      <p className="lr-dialog-note">发布将更新本机的学员端预览，包括各阶段的课程引用与适用范围。真实学习记录保持原样。</p>
-      {error ? <Alert type="error" showIcon title={error} /> : nextIds && previousIds && options ?
-        <div className="lr-audience-impact">
-          <strong>共 {courses} 门课程，{nextIds.length} 位适用学员（排除优先）</strong>
-          <div>预计适用：{studentNames(nextIds, options)}</div>
-          {added.length > 0 && <div>新增 {added.length} 人：{studentNames(added, options)}</div>}
-          {removed.length > 0 && <div>移出 {removed.length} 人：{studentNames(removed, options)}</div>}
-          {next?.value && next.value.excludedStudentIds.length > 0 && <div>排除优先：{studentNames(next.value.excludedStudentIds, options)}</div>}
-        </div> : <Spin />}
-    </div>
-  </Modal>
 }

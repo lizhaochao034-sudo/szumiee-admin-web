@@ -1,3 +1,12 @@
+/*
+ * 课程库的局部样式：目录表格、课程详情、章节任务、大作业与资料面板共用。
+ *
+ * 页面纵向排布，目录在自身区域内横向滚动，详情区用 overflow 承担纵向滚动，避免长表格撑高整页。
+ * 断点 600px：表单与共享字段切为单列，章节行、任务行把操作组折到下一行。
+ * .page 对应 CourseLibrary；.filters 与 .catalog 对应 SharedCourseCatalog，.editorRegion 对应
+ * SharedCourseDetails 与 CourseEditor 的正文区；.assignmentsPanel 同时被 learning-routes 的课程右栏复用。
+ */
+
 .page {
   --line: #e7e0ef;
   --muted: #667085;
@@ -13,6 +22,7 @@
   line-height: 1.6;
 }
 
+/* 页头与目录保持自然高度，不随剩余空间压缩。 */
 .page > * { flex-shrink: 0; }
 .stack, .editorBody { display: grid; gap: 12px; min-width: 0; }
 .pageHeader, .headerActions, .bar, .editBar, .versionNote, .taskHeader {
@@ -28,22 +38,24 @@
 .title { margin: 0; font-size: 22px; line-height: 1.4; font-weight: 650; color: #344054; overflow-wrap: anywhere; }
 .page :global(.ant-btn):not(:global(.ant-btn-icon-only)) { min-height: 34px; font-size: 14px; }
 
-.catalog, .editorRegion {
-  flex: 1 1 auto;
+/* 表格横向滚动限制在目录内，详情正文可独立滚动。 */
+.filters, .catalog, .editorRegion {
   min-width: 0;
   min-height: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fff;
 }
-.catalog { display: flex; flex-direction: column; padding: 14px; max-height: max(320px, calc(100dvh - 158px)); }
-.editorRegion { overflow: auto; overscroll-behavior: contain; padding: 14px; }
-.filters { display: flex; flex-wrap: wrap; flex: 0 0 auto; gap: 10px; padding: 16px 20px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
-.filters > :first-child { flex: 1 1 150px; min-width: 150px; }
+/* 翻页后滚回目录顶部时绕过吸顶导航，避免标题被遮住。 */
+.catalog { padding: 14px; scroll-margin-block-start: calc(var(--admin-header-height, 0px) + 12px); }
+.editorRegion { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; padding: 14px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; }
+.searchField { flex: 0 1 260px; min-width: 0; max-width: 100%; }
 .filters > :global(.ant-select) { width: 100px; }
-.tableRegion { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.tableRegion { min-width: 0; overflow-x: auto; overscroll-behavior-inline: contain; }
+/* 固定最小列宽，窄屏由 .tableRegion 横向滚动，而不是把列压到不可读。 */
 .tableRegion :global(.ant-table table) { min-width: 820px; }
-.tableRegion :global(.ant-table-thead) th { position: sticky; top: 0; z-index: 1; padding: 10px; background: #f6f3fa; color: #475467; font-weight: 500; }
+.tableRegion :global(.ant-table-thead) th { padding: 10px; background: #f6f3fa; color: #475467; font-weight: 500; }
 .tableRegion :global(.ant-table-tbody) td { padding: 10px; color: #344054; font-size: 15px; overflow-wrap: anywhere; }
 .filters :global(.ant-select), .filters :global(.ant-input-affix-wrapper) { min-height: 36px; }
 .filters :global(.ant-select-selection-placeholder), .filters input::placeholder { color: var(--muted); }
@@ -56,7 +68,10 @@
 .nameButton:disabled { cursor: default; color: var(--muted); }
 .note, .cellNote, .catalogNote { color: var(--muted); font-size: 13px; line-height: 1.6; font-weight: 400; }
 .cellNote { display: block; margin-top: 4px; }
-.catalogNote { flex: 0 0 auto; margin: 10px 0 0; }
+.catalogFooter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-block-start: 10px; }
+.catalogNote { margin: 0; }
+.catalogPagination { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 10px; margin-inline-start: auto; }
+.pageCount { white-space: nowrap; color: var(--muted); font-size: 13px; }
 
 .editBar, .versionNote { padding: 9px 12px; background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; }
 .versionNote { padding-block: 7px; background: #f8f9fb; color: var(--muted); font-size: 13px; }
@@ -72,6 +87,7 @@
 .chapterDirectory h2, .taskHeader h2 { margin: 0; color: #344054; font-size: 18px; line-height: 1.5; font-weight: 650; overflow-wrap: anywhere; }
 .taskPanel h3 { margin: 0; color: #344054; font-size: 16px; font-weight: 600; }
 .chapterList { margin: 0; padding: 0; list-style: none; }
+/* 章节行依次为勾选框、名称、摘要与操作组；任务行少一列勾选框。 */
 .chapterRow, .taskRow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 10px; min-height: 48px; padding: 8px 0; }
 .chapterRow { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .chapterRow + .chapterRow, .taskRow + .taskRow { border-top: 1px solid #eaecf0; }
@@ -91,15 +107,14 @@
 .previewTasks { display: grid; gap: 8px; margin: 0; padding-inline-start: 24px; }
 .description { white-space: pre-wrap; }
 
+/* 断点 600px：表单改为单列，章节行与任务行把操作组折到下一行。 */
 @media (max-width: 600px) {
   .fields { grid-template-columns: minmax(0, 1fr); }
   .chapterRow { grid-template-columns: auto minmax(0, 1fr) auto; }
   .taskRow { grid-template-columns: auto minmax(0, 1fr); }
   .chapterRow > :last-child, .taskRow > :last-child { grid-column: 1 / -1; justify-self: end; }
-  .catalog, .editorRegion { padding: 10px; }
+  .filters, .catalog, .editorRegion { padding: 10px; }
 }
-
-@media (max-width: 720px) { .catalog { max-height: none; } }
 
 .selectionBar {
   display: flex;
@@ -123,6 +138,7 @@
   overflow-wrap: anywhere;
 }
 .chapterPoints p { margin: 2px 0 0; white-space: pre-wrap; }
+/* 资料列表允许长文件名换行，选择器限制高度并单独滚动。 */
 .resourcePanel { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .resourcePanel h3 { margin: 0; font-size: 16px; color: #344054; }
 .resourceList { list-style: none; padding: 0; margin: 0; }
@@ -140,6 +156,7 @@
 .location { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; overflow-wrap: anywhere; }
 .location dd { margin: 0; }
 
+/* 共享课程详情保留正文换行，窄屏将基本信息切为单列。 */
 .sharedFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
 .sharedFields dt { color: #475467; font-weight: 600; }
 .sharedFields dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -152,6 +169,7 @@
 @media (max-width: 600px) { .sharedFields { grid-template-columns: minmax(0, 1fr); } }
 
 .taskPanelHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 4px; }
+/* 有写权限时才补出第三列放操作按钮，只读视图保持两列留出正文宽度。 */
 .sharedTaskRow:has(.sharedTaskActions) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .sharedTaskActions :global(.ant-btn) { padding-inline: 4px; }
 .taskForm, .taskFormFields { display: grid; gap: 12px; }
@@ -162,3 +180,30 @@
   .sharedTaskRow:has(.sharedTaskActions) { grid-template-columns: auto minmax(0, 1fr); }
   .sharedTaskActions { grid-column: 2; justify-self: end; }
 }
+
+/* 同一作业组件嵌入路线详情时，使用路线卡片的颜色与边框。 */
+.assignmentsPanel { display: grid; gap: 8px; }
+:global(.lr-course-extras) .assignmentsPanel {
+  min-width: 0;
+  padding: 14px;
+  border-color: var(--lr-card-border);
+  background: var(--lr-card-surface);
+}
+:global(.lr-course-extras) .assignmentsPanel h2 {
+  padding-inline-start: 9px;
+  border-inline-start: 3px solid #b197d4;
+  color: var(--lr-card-title);
+  font-size: 16px;
+}
+:global(.lr-course-extras) .assignmentsPanel .chapterList {
+  padding: 0 12px;
+  border: 1px solid var(--lr-card-border);
+  border-radius: 8px;
+  background: #fff;
+}
+.assignmentRow { display: flex; justify-content: space-between; align-items: start; gap: 8px; padding: 10px 0; }
+.assignmentRow + .assignmentRow { border-top: 1px solid #eaecf0; }
+.assignmentFiles { margin: 4px 0 0; padding-inline-start: 20px; }
+.assignmentFileRow { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; overflow-wrap: anywhere; }
+.assignmentFileRow > :first-child { min-width: 0; }
+.taskFormFields input[type='file'] { min-width: 0; max-width: 100%; }

@@ -1,12 +1,35 @@
+/**
+ * @fileoverview 本地演示中编辑路线受众范围、检查已发布路线匹配情况的两个弹窗。
+ *
+ * 受众规则为 ../learning-data/types.ts 的 RouteAudience（学校、身份组、定向加入、排除），
+ * 命中人数统一由 audience-preview.ts 的 useAudiencePreview 计算；选项来自
+ * repo.loadAudienceOptions，两个弹窗都不写入本地数据，结果经回调交给 RouteManagement。
+ */
+
 import { Alert, Button, Checkbox, Input, Modal, Select, Spin } from 'antd'
 import { useEffect, useState } from 'react'
 import type { LearningRepository, RouteAudience, RouteAudienceOptions, RouteRecord } from '../learning-data/types'
 import { studentNames, useAudiencePreview, type Result } from './audience-preview'
 
+/** 未设置受众时使用的空规则，四项均为空数组。 */
 const emptyAudience: RouteAudience = { school_ids: [], identity_group_ids: [], included_student_ids: [], excluded_student_ids: [] }
+/**
+ * 两个弹窗共用的数据契约。
+ *
+ * options 与 optionsError 互斥：读取失败时只展示错误，不渲染候选名单与影响统计；
+ * repo 只用于即时预览命中范围，不改动本地数据。
+ */
 type AudienceData = { repo: LearningRepository; options?: RouteAudienceOptions; optionsError?: string; close: () => void }
 
-/** 暂存学校、身份组及人工名单，确认后一次性写入路线草稿。 */
+/**
+ * 编辑本地路线的适用学员范围，并实时预览命中人数。
+ *
+ * 学校勾选、身份组以及指定/排除名单共同构成 RouteAudience；影响人数由
+ * useAudiencePreview 计算，预览未完成或选项未读取时禁用确认，避免回传未经计算的范围。
+ * 确认后一次性回传整份规则，是否写入草稿由 RouteManagement 的 applyAudience 决定。
+ *
+ * @param props 当前规则、样例选项、本地仓储、关闭与确认回调。
+ */
 export function AudiencePicker({ current, repo, options, optionsError, close, confirm }: AudienceData & {
   current?: RouteAudience; confirm: (value: RouteAudience) => void
 }) {
@@ -16,11 +39,29 @@ export function AudiencePicker({ current, repo, options, optionsError, close, co
   const [studentQuery, setStudentQuery] = useState('')
   const [school, setSchool] = useState('')
   const preview = useAudiencePreview(repo, value)
+  /**
+   * 按学校标识取展示名称。
+   *
+   * 目录中没有该标识（如学校已被移除）时回退为「未登记学校」，避免筛选与命中列表出现空列。
+   *
+   * @param id 学员登记的学校标识。
+   * @returns 学校名称或未登记提示。
+   */
   const schoolName = (id: string) => options?.schools.find((item) => item.id === id)?.name ?? '未登记学校'
   const visibleSchools = options?.schools.filter(({ name }) => name.toLowerCase().includes(schoolQuery.trim().toLowerCase())) ?? []
   const visibleStudents = options?.students.filter((student) => (!school || student.school_id === school) &&
     [student.name, student.account, schoolName(student.school_id)].join(' ').toLowerCase().includes(studentQuery.trim().toLowerCase())) ?? []
 
+  /**
+   * 批量写入某一项受众规则，并保持标识去重。
+   *
+   * 勾选时合并已有标识并按 Set 去重（「指定当前筛选学员」可能重复覆盖同一人），
+   * 取消时只移除本次涉及的标识，规则中的其他项保持不变。
+   *
+   * @param field 要更新的规则字段。
+   * @param ids 本次选择涉及的标识。
+   * @param checked 选中时加入对应规则，取消则移除。
+   */
   function update(field: keyof RouteAudience, ids: string[], checked: boolean) {
     setValue((previous) => ({ ...previous, [field]: checked
       ? [...new Set([...previous[field], ...ids])]
@@ -70,16 +111,26 @@ export function AudiencePicker({ current, repo, options, optionsError, close, co
   </Modal>
 }
 
-/** 按已发布范围检查无人匹配及多路线匹配，并记录人工核对反馈。 */
+/**
+ * 检查已发布路线的学员匹配情况，并记录人工核对反馈。
+ *
+ * 逐个已发布路线调用 repo.previewAudience 取命中标识；没有任何命中时界面以首条已发布路线
+ * 作为演示兜底，因此结果只供人工核对。切换到反馈视图会用另一份弹窗内容替换检查表格。
+ *
+ * @param props 已发布路线、样例选项、本地仓储、关闭与反馈回调。
+ */
 export function AudienceMatchCheck({ routes, repo, options, optionsError, close, onFeedback }: AudienceData & {
   routes: RouteRecord[]; onFeedback: (studentId: string, text: string) => void
 }) {
+  // 每个元素保存一条已发布路线的名称与命中学员标识，渲染时再按学员反查所属路线。
   const [result, setResult] = useState<Result<{ name: string; ids: string[] }[]>>()
   const [feedback, setFeedback] = useState(false)
   const [studentId, setStudentId] = useState<string>()
   const [note, setNote] = useState('')
   useEffect(() => {
+    // active 标记丢弃依赖变化或卸载后才返回的请求结果。
     let active = true
+    // 草稿不参与匹配，只有已发布内容代表当前生效的路线。
     const published = routes.flatMap(({ published }) => published ? [published] : [])
     void Promise.all(published.map(async ({ name, audience }) => ({ name, ids: (await repo.previewAudience(audience)).matchedStudentIds }))).then(
       (value) => { if (active) setResult({ value }) },
@@ -104,6 +155,7 @@ export function AudienceMatchCheck({ routes, repo, options, optionsError, close,
       <div className="lr-audience-table" role="region" aria-label="已发布路线匹配结果" tabIndex={0}>
         <table><thead><tr><th scope="col">姓名</th><th scope="col">学校</th><th scope="col">路线</th><th scope="col">检查结果</th></tr></thead>
           <tbody>{options.students.map((student) => {
+            // 同一学员可能被多条路线命中，先收集再按命中数量区分检查结果。
             const matches = matched.filter(({ ids }) => ids.includes(student.id))
             const name = matches[0]?.name ?? matched[0]?.name ?? '暂无默认路线'
             const status = matches.length > 1 ? '多条路线匹配，请人工核对' : matches.length ? '匹配正常'
