@@ -6,8 +6,17 @@
  * 只有 disabled 额外写入 status，供课程库筛选可用课程。
  */
 
-import { sharedLearningRepository as source, type SharedCourse, type SharedCourseDetail, type SharedPage, type SharedRoute, type SharedRouteDetail } from './sharedCourseRepository'
-import { STAGE_LEVELS, type CourseRecord, type RouteContent, type RouteRecord } from './types'
+import {
+    sharedLearningRepository as source,
+    type SharedCourse,
+    type SharedCourseDetail,
+    type SharedPage,
+    type SharedRoute,
+    type SharedRouteDetail,
+} from './sharedCourseRepository';
+import { readCourseVersion } from './sharedCourseVersions';
+import { sharedRoutePublication, type SharedRouteRelease } from './sharedRoutePublication';
+import { STAGE_LEVELS, type CourseRecord, type RouteContent, type RouteRecord } from './types';
 
 /**
  * 逐页读取完整摘要目录，按服务端偏移量推进。
@@ -20,15 +29,18 @@ import { STAGE_LEVELS, type CourseRecord, type RouteContent, type RouteRecord } 
  * @returns 按服务端顺序合并后的摘要。
  * @throws 任一页的请求失败时抛出接口错误。
  */
-async function readDirectory<T>(load: (offset: number, signal: AbortSignal) => Promise<SharedPage<T>>, signal: AbortSignal) {
-  const items: T[] = []
-  let offset: number | null = 0
-  while (offset !== null) {
-    const page: SharedPage<T> = await load(offset, signal)
-    items.push(...page.items)
-    offset = page.next_offset
-  }
-  return items
+async function readDirectory<T>(
+    load: (offset: number, signal: AbortSignal) => Promise<SharedPage<T>>,
+    signal: AbortSignal,
+) {
+    const items: T[] = [];
+    let offset: number | null = 0;
+    while (offset !== null) {
+        const page: SharedPage<T> = await load(offset, signal);
+        items.push(...page.items);
+        offset = page.next_offset;
+    }
+    return items;
 }
 
 /**
@@ -42,20 +54,37 @@ async function readDirectory<T>(load: (offset: number, signal: AbortSignal) => P
  * @param course 数据库返回的课程详情。
  * @returns 可用于展示章节、任务及资料的课程记录。
  */
-function mapCourse(course: SharedCourseDetail): CourseRecord {
-  return {
-    course_id: course.course_id, draft: null, versions: [],
-    status: course.status === 'disabled' ? 'disabled' : undefined,
-    databaseStatus: course.status,
-    databaseContent: {
-      name: course.name, description: course.description ?? '', level: course.level ?? undefined, cohort_ids: course.periods,
-      materials: course.materials.map(({ name, url }) => ({ name, url })),
-      chapters: course.chapters.map((chapter, index) => ({
-        chapter_id: chapter.chapter_id, name: chapter.name, no: index + 1, displayNo: chapter.no,
-        tasks: chapter.tasks.map((task, taskIndex) => ({ ...task, no: taskIndex + 1, displayNo: task.no, description: task.description ?? '' })),
-      })),
-    },
-  }
+export function mapCourse(course: SharedCourseDetail): CourseRecord {
+    return {
+        course_id: course.course_id,
+        draft: null,
+        versions: [],
+        status: course.status === 'disabled' ? 'disabled' : undefined,
+        databaseStatus: course.status,
+        databaseContent: {
+            name: course.name,
+            description: course.description ?? '',
+            level: course.level ?? undefined,
+            cohort_ids: course.periods,
+            material_notes: course['material_notes'] ?? undefined,
+            materials: course.materials.map(({ name, url }) => ({ name, url })),
+            chapters: course.chapters.map((chapter, index) => ({
+                chapter_id: chapter.chapter_id,
+                name: chapter.name,
+                no: index + 1,
+                displayNo: chapter.no,
+                description: chapter['description'] ?? undefined,
+                references: chapter['reference_links'],
+                library_materials: chapter['library_materials'],
+                tasks: chapter.tasks.map((task, taskIndex) => ({
+                    ...task,
+                    no: taskIndex + 1,
+                    displayNo: task.no,
+                    description: task.description ?? '',
+                })),
+            })),
+        },
+    };
 }
 
 /**
@@ -69,14 +98,30 @@ function mapCourse(course: SharedCourseDetail): CourseRecord {
  * @throws 接口失败时抛出用户可见的读取错误。
  */
 export async function loadSharedCourse(courseId: string, signal = new AbortController().signal): Promise<CourseRecord> {
-  return mapCourse(await source.getCourse(courseId, signal))
+    return mapCourse(await source.getCourse(courseId, signal));
+}
+
+// 读取一份课程正文。固定版本必须在版本接口校验归属，任何读取错误原样交给页面。
+// @param courseId 共享课程 ID。
+// @param versionId 固定的发布版本 ID，空值读取当前草稿。
+// @param signal 调用方的取消信号。
+// @param loadDraft 路线既有的草稿加载器，省略时读取共享课程草稿。
+// @returns 含章节、任务和资料的课程记录。
+// @throws 读取失败或固定版本归属错配。
+export function readSharedCourseDetail(
+    courseId: string,
+    versionId: string | undefined,
+    signal: AbortSignal,
+    loadDraft: (id: string, signal: AbortSignal) => Promise<CourseRecord> = loadSharedCourse,
+): Promise<CourseRecord> {
+    return versionId ? readCourseVersion(courseId, versionId, signal).then(mapCourse) : loadDraft(courseId, signal);
 }
 
 /**
  * 以数据库状态构建看板记录，保留更新时间供草稿写入校验。
  *
- * status 为 active 或 published 时视为已发布：内容放入 published、draft 留空；
- * 其余状态把详情当作草稿。未知阶段等级直接报错，避免静默丢弃该阶段及其课程。
+ * 详情只代表当前路线编排，发布快照由独立接口读取。
+ * 未知阶段等级直接报错，避免静默丢弃该阶段及其课程。
  * 课程引用统一使用版本号 0 表示共享库当前内容。
  *
  * @param route 路线详情，包含课程顺序和阶段。
@@ -84,21 +129,35 @@ export async function loadSharedCourse(courseId: string, signal = new AbortContr
  * @throws 接口返回未知阶段时抛出错误，避免静默遗漏课程。
  */
 function mapRoute(route: SharedRouteDetail): RouteRecord {
-  const content = {
-    name: route.name, period: route.period, description: route.description ?? '',
-    stages: route.stages.map((stage) => {
-      const level = STAGE_LEVELS.find((value) => value === stage.level)
-      if (!level) throw new Error('共享数据包含未知的路线阶段。')
-      return {
-        stage_id: stage.stage_id, level,
-        // 共享排课只返回课程 ID。内部使用 0 区分当前内容和演示固定版本。
-        courses: stage.courses.map(({ course_id, prerequisite_id }) => ({ course_id, version: 0, prerequisite_id: prerequisite_id ?? null })),
-      }
-    }),
-  }
-  const published = route.status === 'active' || route.status === 'published'
-  return { route_id: route.route_id, draft: published ? null : content, published: published ? content : null,
-    updated_at: route.updated_at, databaseStatus: route.status }
+    const content = {
+        name: route.name,
+        period: route.period,
+        description: route.description ?? '',
+        stages: route.stages.map((stage) => {
+            const level = STAGE_LEVELS.find((value) => value === stage.level);
+            if (!level) throw new Error('共享数据包含未知的路线阶段。');
+            return {
+                stage_id: stage.stage_id,
+                level,
+                // 共享排课只返回课程 ID。内部使用 0 区分当前内容和演示固定版本。
+                courses: stage.courses.map((course) => ({
+                    course_id: course.course_id,
+                    version: 0,
+                    prerequisite_id: course.prerequisite_id ?? null,
+                    sharedVersionId: course.course_version_id ?? undefined,
+                    sharedVersionNumber: course.course_version_number ?? undefined,
+                    sharedVersionName: course.course_version_id ? course.name : undefined,
+                })),
+            };
+        }),
+    };
+    return {
+        route_id: route.route_id,
+        draft: content,
+        published: null,
+        updated_at: route.updated_at,
+        databaseStatus: route.status,
+    };
 }
 
 /**
@@ -110,11 +169,11 @@ function mapRoute(route: SharedRouteDetail): RouteRecord {
  * @returns 各页课程摘要。
  */
 export function loadSharedCourseDirectory(signal: AbortSignal): Promise<SharedCourse[]> {
-  return readDirectory(source.listCourses, signal)
+    return readDirectory(source.listCourses, signal);
 }
 
 /**
- * 逐条读取路线详情，供课程库在后台统计引用。
+ * 逐条读取当前编排与最近发布快照，供课程库在后台统计引用。
  *
  * 路线目录只含摘要，而引用统计需要阶段内的课程 ID，因此按目录顺序串行读取详情，
  * 以限制并发请求量。
@@ -124,10 +183,42 @@ export function loadSharedCourseDirectory(signal: AbortSignal): Promise<SharedCo
  * @throws 路线目录或任一详情读取失败时抛出错误，由课程库单独重试。
  */
 export async function loadSharedRouteReferences(signal: AbortSignal): Promise<RouteRecord[]> {
-  const routes = await readDirectory(source.listRoutes, signal)
-  const records: RouteRecord[] = []
-  for (const { route_id } of routes) records.push(mapRoute(await source.getRoute(route_id, signal)))
-  return records
+    const routes = (await readDirectory(source.listRoutes, signal)).filter(
+        (route) => route.route_id !== exampleRouteId,
+    );
+    const records: RouteRecord[] = [];
+    for (const { route_id, period } of routes) {
+        const [detail, release] = await Promise.all([
+            source.getRoute(route_id, signal),
+            sharedRoutePublication.findRelease(route_id, signal),
+        ]);
+        records.push({ ...mapRoute(detail), published: release ? mapReleaseContent(release, period) : null });
+    }
+    return records;
+}
+
+/** 将现有发布快照适配为课程引用使用的路线正文。 */
+function mapReleaseContent(release: SharedRouteRelease, period: string): RouteContent {
+    const { name, description, stages } = release.snapshot;
+    return {
+        name,
+        description,
+        period,
+        stages: stages.map((stage, index) => {
+            const level = STAGE_LEVELS.find((value) => value === stage.name);
+            if (!level) throw new Error('发布快照包含未知的路线阶段。');
+            return {
+                stage_id: String(index),
+                level,
+                courses: stage.courses.map((course) => ({
+                    course_id: course.course_id,
+                    version: 0,
+                    prerequisite_id: null,
+                    sharedVersionId: course.course_version_id ?? undefined,
+                })),
+            };
+        }),
+    };
 }
 
 /**
@@ -140,7 +231,9 @@ export async function loadSharedRouteReferences(signal: AbortSignal): Promise<Ro
  * @returns 含路线名称、状态和期次的目录记录。
  */
 export async function loadSharedRouteDirectory(signal: AbortSignal): Promise<RouteRecord[]> {
-  return (await readDirectory<SharedRoute>(source.listRoutes, signal)).map((route) => mapRoute({ ...route, stages: [] }))
+    return (await readDirectory<SharedRoute>(source.listRoutes, signal))
+        .filter((route) => route.route_id !== exampleRouteId)
+        .map((route) => mapRoute({ ...route, stages: [] }));
 }
 
 /**
@@ -154,7 +247,7 @@ export async function loadSharedRouteDirectory(signal: AbortSignal): Promise<Rou
  * @throws 读取失败或阶段格式不受支持时抛出错误。
  */
 export async function loadSharedRoute(routeId: string, signal: AbortSignal): Promise<RouteRecord> {
-  return mapRoute(await source.getRoute(routeId, signal))
+    return mapRoute(await source.getRoute(routeId, signal));
 }
 
 /**
@@ -166,13 +259,42 @@ export async function loadSharedRoute(routeId: string, signal: AbortSignal): Pro
  * @param course 课程列表接口返回的摘要。
  * @returns 用于名称展示和可用状态筛选的课程记录。
  */
+
+/**
+ * 获取路线目录摘要，目录键只用来控制数据何时刷新。
+ *
+ * 读取函数每次都重新拉取整份目录，查询键只决定何时刷新，因此参数本身不参与请求。
+ *
+ * @param _key 目录查询键，仅作为读取钩子的缓存键。
+ * @param signal 取消目录请求的信号。
+ * @returns 供列表展示与选中的路线摘要。
+ */
+export function readRouteDirectory(_key: string, signal: AbortSignal) {
+    return loadSharedRouteDirectory(signal);
+}
+
+/**
+ * 获取路线编排可用的课程候选目录。
+ *
+ * 这里只取摘要并映射为编排记录，章节由右栏按课程单独读取，避免一次拉取全部详情。
+ *
+ * @param _key 目录查询键，仅用于控制刷新时机。
+ * @param signal 取消目录请求的信号。
+ * @returns 课程摘要及其可用状态。
+ */
+export async function readRouteCourseDirectory(_key: string, signal: AbortSignal) {
+    return (await loadSharedCourseDirectory(signal)).map(mapRouteCourseSummary);
+}
+
 export function mapRouteCourseSummary(course: SharedCourse): CourseRecord {
-  return {
-    course_id: course.course_id, draft: null, versions: [],
-    status: course.status === 'disabled' ? 'disabled' : undefined,
-    databaseStatus: course.status,
-    databaseContent: { name: course.name, description: course.description ?? '', chapters: [] },
-  }
+    return {
+        course_id: course.course_id,
+        draft: null,
+        versions: [],
+        status: course.status === 'disabled' ? 'disabled' : undefined,
+        databaseStatus: course.status,
+        databaseContent: { name: course.name, description: course.description ?? '', chapters: [] },
+    };
 }
 
 /**
@@ -186,16 +308,20 @@ export function mapRouteCourseSummary(course: SharedCourse): CourseRecord {
  * @returns 符合共享路线接口契约的请求体。
  */
 function routePayload(content: RouteContent, persistedStageIds?: ReadonlySet<string>) {
-  return {
-    name: content.name,
-    period: content.period,
-    description: content.description,
-    stages: content.stages.map(({ stage_id, level, courses }) => ({
-      ...(persistedStageIds && { stage_id: persistedStageIds.has(stage_id) ? stage_id : null }),
-      level,
-      courses: courses.map(({ course_id, prerequisite_id }) => ({ course_id, prerequisite_id })),
-    })),
-  }
+    return {
+        name: content.name,
+        period: content.period,
+        description: content.description,
+        stages: content.stages.map(({ stage_id, level, courses }) => ({
+            ...(persistedStageIds && { stage_id: persistedStageIds.has(stage_id) ? stage_id : null }),
+            level,
+            courses: courses.map(({ course_id, prerequisite_id, sharedVersionId }) => ({
+                course_id,
+                prerequisite_id,
+                course_version_id: sharedVersionId,
+            })),
+        })),
+    };
 }
 
 /**
@@ -213,7 +339,7 @@ export const sharedRouteDraft = {
      * @returns 持久化后的路线详情。
      * @throws 创建失败或响应不完整时抛出接口错误。
      */
-  create: async (content: RouteContent) => mapRoute(await source.createRoute(routePayload(content))),
+    create: async (content: RouteContent) => mapRoute(await source.createRoute(routePayload(content))),
     /**
      * 保存既有草稿，以编辑开始时的更新时间检测并发写入。
      *
@@ -226,6 +352,13 @@ export const sharedRouteDraft = {
      * @returns 包含新校验时间的路线详情。
      * @throws 冲突、权限不足或其他写入失败时抛出接口错误。
      */
-  save: async (id: string, content: RouteContent, expectedUpdatedAt: string, persistedStageIds: ReadonlySet<string>) =>
-    mapRoute(await source.saveRouteDraft(id, routePayload(content, persistedStageIds), expectedUpdatedAt)),
-}
+    save: async (
+        id: string,
+        content: RouteContent,
+        expectedUpdatedAt: string,
+        persistedStageIds: ReadonlySet<string>,
+    ) => mapRoute(await source.saveRouteDraft(id, routePayload(content, persistedStageIds), expectedUpdatedAt)),
+};
+
+// 仅排除联调样例，真实路线可以同名。
+export const exampleRouteId = 'fixture_route';

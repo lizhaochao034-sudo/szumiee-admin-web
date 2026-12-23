@@ -5,10 +5,10 @@
  * 路由表来自 app/AppRoutes.tsx，会话校验和后台框架同样由该文件组织。
  */
 
-import { ConfigProvider } from 'antd'
-import zhCN from 'antd/locale/zh_CN'
-import { RouterProvider } from 'react-router'
-import { router } from './app/AppRoutes'
+import { ConfigProvider } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import { RouterProvider } from 'react-router';
+import { router } from './app/AppRoutes';
 
 /**
  * 渲染带全局组件配置的路由入口。
@@ -18,9 +18,9 @@ import { router } from './app/AppRoutes'
  * 重复声明。本组件不读取会话，需要登录的地址由 app/AppRoutes.tsx 的 RequireAdmin 判断。
  */
 export default function App() {
-  return (
-    <ConfigProvider locale={zhCN} theme={{ token: { colorPrimary: '#68498f', borderRadius: 9 } }}>
-      <RouterProvider router={router} />
-    </ConfigProvider>
-  )
+    return (
+        <ConfigProvider locale={zhCN} theme={{ token: { colorPrimary: '#68498f', borderRadius: 9 } }}>
+            <RouterProvider router={router} />
+        </ConfigProvider>
+    );
 }

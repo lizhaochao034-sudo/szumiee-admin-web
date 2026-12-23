@@ -8,12 +8,12 @@
  * 只拒绝本次调整新引入的非法关系。
  */
 
-import type { CourseRef, RouteContent, Stage } from '../learning-data/types'
+import type { CourseRef, RouteContent, Stage } from '../learning-data/types';
 
 /** 一次编排提交的字段；order 保留用户输入的原文，以便提示非法值。 */
-export type ArrangementFields = { stageId: string; order: string; prerequisiteId: string | null }
+export type ArrangementFields = { stageId: string; order: string; prerequisiteId: string | null };
 /** 把编排结果合并进路线内容的纯函数，调用方据此原子更新草稿。 */
-export type ArrangementTransform = (content: RouteContent) => RouteContent
+export type ArrangementTransform = (content: RouteContent) => RouteContent;
 
 /**
  * 试排目标课程的位置及前置关系。
@@ -29,17 +29,18 @@ export type ArrangementTransform = (content: RouteContent) => RouteContent
  * @returns 试排后的阶段；无法定位课程或位置超限时为 null。
  */
 function placeCourse(stages: Stage[], courseId: string, fields: ArrangementFields, order: number): Stage[] | null {
-  const source = stages.find((stage) => stage.courses.some((ref) => ref.course_id === courseId))
-  const selected = source?.courses.find((ref) => ref.course_id === courseId)
-  const destination = stages.find((stage) => stage.stage_id === fields.stageId)
-  if (!source || !selected || !destination || order > arrangementCount(destination, courseId)) return null
+    const source = stages.find((stage) => stage.courses.some((ref) => ref.course_id === courseId));
+    const selected = source?.courses.find((ref) => ref.course_id === courseId);
+    const destination = stages.find((stage) => stage.stage_id === fields.stageId);
+    if (!source || !selected || !destination || order > arrangementCount(destination, courseId)) return null;
 
-  return stages.map((stage) => {
-    if (stage !== source && stage !== destination) return stage
-    const courses = stage.courses.filter((ref) => ref.course_id !== courseId)
-    if (stage === destination) courses.splice(order - 1, 0, { ...selected, prerequisite_id: fields.prerequisiteId })
-    return { ...stage, courses }
-  })
+    return stages.map((stage) => {
+        if (stage !== source && stage !== destination) return stage;
+        const courses = stage.courses.filter((ref) => ref.course_id !== courseId);
+        if (stage === destination)
+            courses.splice(order - 1, 0, { ...selected, prerequisite_id: fields.prerequisiteId });
+        return { ...stage, courses };
+    });
 }
 
 /**
@@ -53,7 +54,7 @@ function placeCourse(stages: Stage[], courseId: string, fields: ArrangementField
  * @returns 可选的最大位置，从 1 开始。
  */
 export function arrangementCount(stage: Stage, courseId: string): number {
-  return stage.courses.filter((ref) => ref.course_id !== courseId).length + 1
+    return stage.courses.filter((ref) => ref.course_id !== courseId).length + 1;
 }
 
 /**
@@ -68,10 +69,15 @@ export function arrangementCount(stage: Stage, courseId: string): number {
  * @returns 可作为前置的课程引用，顺序与路线展示顺序一致。
  */
 export function prerequisiteOptions(stages: Stage[], courseId: string, fields: ArrangementFields): CourseRef[] {
-  const order = parseOrder(fields.order)
-  const planned = order === null ? null : placeCourse(stages, courseId, fields, order)
-  const refs = planned?.flatMap((stage) => stage.courses) ?? []
-  return planned ? refs.slice(0, refs.findIndex((ref) => ref.course_id === courseId)) : []
+    const order = parseOrder(fields.order);
+    const planned = order === null ? null : placeCourse(stages, courseId, fields, order);
+    const refs = planned?.flatMap((stage) => stage.courses) ?? [];
+    return planned
+        ? refs.slice(
+              0,
+              refs.findIndex((ref) => ref.course_id === courseId),
+          )
+        : [];
 }
 
 /**
@@ -84,8 +90,8 @@ export function prerequisiteOptions(stages: Stage[], courseId: string, fields: A
  * @returns 正的安全整数；输入不合规时为 null。
  */
 function parseOrder(value: string): number | null {
-  const order = Number(value)
-  return /^\d+$/.test(value) && Number.isSafeInteger(order) && order > 0 ? order : null
+    const order = Number(value);
+    return /^\d+$/.test(value) && Number.isSafeInteger(order) && order > 0 ? order : null;
 }
 
 /**
@@ -98,13 +104,13 @@ function parseOrder(value: string): number | null {
  * @returns 前置关系未指向更早课程的引用标识集合。
  */
 function invalidIds(stages: Stage[]): Set<string> {
-  const seen = new Set<string>()
-  const invalid = new Set<string>()
-  for (const ref of stages.flatMap((stage) => stage.courses)) {
-    if (ref.prerequisite_id !== null && !seen.has(ref.prerequisite_id)) invalid.add(ref.course_id)
-    seen.add(ref.course_id)
-  }
-  return invalid
+    const seen = new Set<string>();
+    const invalid = new Set<string>();
+    for (const ref of stages.flatMap((stage) => stage.courses)) {
+        if (ref.prerequisite_id !== null && !seen.has(ref.prerequisite_id)) invalid.add(ref.course_id);
+        seen.add(ref.course_id);
+    }
+    return invalid;
 }
 
 /**
@@ -121,26 +127,33 @@ function invalidIds(stages: Stage[]): Set<string> {
  * @param fields 待应用的目标阶段、顺序和前置课程。
  * @returns 可应用的转换；stage、order、prerequisite 表示字段错误，dependents 附带受影响课程。
  */
-export function planArrangement(content: RouteContent, courseId: string, fields: ArrangementFields):
-  { transform: ArrangementTransform } | { error: 'stage' | 'order' | 'prerequisite' } | { error: 'dependents'; ids: string[] } {
-  const destination = content.stages.find((stage) => stage.stage_id === fields.stageId)
-  if (!destination) return { error: 'stage' }
-  const order = parseOrder(fields.order)
-  if (order === null || order > arrangementCount(destination, courseId)) return { error: 'order' }
-  const stages = placeCourse(content.stages, courseId, fields, order)
-  if (!stages) return { error: 'stage' }
-  const invalid = invalidIds(stages)
-  if (invalid.has(courseId)) return { error: 'prerequisite' }
+export function planArrangement(
+    content: RouteContent,
+    courseId: string,
+    fields: ArrangementFields,
+):
+    | { transform: ArrangementTransform }
+    | { error: 'stage' | 'order' | 'prerequisite' }
+    | { error: 'dependents'; ids: string[] } {
+    const destination = content.stages.find((stage) => stage.stage_id === fields.stageId);
+    if (!destination) return { error: 'stage' };
+    const order = parseOrder(fields.order);
+    if (order === null || order > arrangementCount(destination, courseId)) return { error: 'order' };
+    const stages = placeCourse(content.stages, courseId, fields, order);
+    if (!stages) return { error: 'stage' };
+    const invalid = invalidIds(stages);
+    if (invalid.has(courseId)) return { error: 'prerequisite' };
 
-  // 避免这次调整破坏原本有效的关系，同时允许逐条修复已有问题的草稿。
-  const previousInvalid = invalidIds(content.stages)
-  const dependents = [...invalid].filter((id) => !previousInvalid.has(id))
-  if (dependents.length) return { error: 'dependents', ids: dependents }
+    // 避免这次调整破坏原本有效的关系，同时允许逐条修复已有问题的草稿。
+    const previousInvalid = invalidIds(content.stages);
+    const dependents = [...invalid].filter((id) => !previousInvalid.has(id));
+    if (dependents.length) return { error: 'dependents', ids: dependents };
 
-  // 阶段引用未变时复用试排，否则在最新草稿上重新校验，以保留期间发生的编辑。
-  return { transform: (value) => value.stages === content.stages
-    ? { ...value, stages }
-    : applyToLatest(value, courseId, fields) }
+    // 阶段引用未变时复用试排，否则在最新草稿上重新校验，以保留期间发生的编辑。
+    return {
+        transform: (value) =>
+            value.stages === content.stages ? { ...value, stages } : applyToLatest(value, courseId, fields),
+    };
 }
 
 /**
@@ -156,6 +169,6 @@ export function planArrangement(content: RouteContent, courseId: string, fields:
  * @returns 应用成功后的新内容；校验失败时为传入的 content。
  */
 function applyToLatest(content: RouteContent, courseId: string, fields: ArrangementFields): RouteContent {
-  const result = planArrangement(content, courseId, fields)
-  return 'transform' in result ? result.transform(content) : content
+    const result = planArrangement(content, courseId, fields);
+    return 'transform' in result ? result.transform(content) : content;
 }

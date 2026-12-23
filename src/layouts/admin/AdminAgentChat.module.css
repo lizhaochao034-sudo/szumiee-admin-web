@@ -11,43 +11,75 @@
  */
 
 .widget {
-  position: fixed;
-  z-index: 90;
-  inset-inline-end: var(--admin-agent-edge);
-  inset-block-end: var(--admin-agent-bottom);
+    position: fixed;
+    z-index: 90;
+    inset-inline-end: var(--admin-agent-edge);
+    inset-block-end: var(--admin-agent-bottom);
 }
-/* 触发器与后台主色区分，悬停时压暗一级；尺寸沿用布局变量，与内容区底部的浮窗留白一致。 */
+/* 触发器沿用后台主按钮渐变，悬停时压暗一级；尺寸沿用布局变量，与内容区底部的浮窗留白一致。 */
 .trigger:global(.ant-btn) {
-  width: var(--admin-agent-size);
-  height: var(--admin-agent-size);
-  background: #68469a;
-  box-shadow: 0 4px 14px #55387a44;
-  font-size: 22px;
+    width: var(--admin-agent-size);
+    height: var(--admin-agent-size);
+    background: linear-gradient(110deg, #395ba2, #764a96);
+    box-shadow: 0 4px 14px #55387a44;
+    font-size: 22px;
 }
-.trigger:global(.ant-btn):hover { background: #583981; }
+.widget .trigger:global(.ant-btn):not(:disabled):hover {
+    background: linear-gradient(110deg, #304d89, #643f80);
+}
 /* 面板以触发器为锚点向上展开，宽高随视口可用空间收缩。 */
 .panel {
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-end: calc(var(--admin-agent-size) + 12px);
-  display: flex;
-  flex-direction: column;
-  width: min(360px, calc(100dvw - 2 * var(--admin-agent-edge)));
-  height: min(420px, calc(100dvh - var(--admin-agent-bottom) - var(--admin-agent-size) - 24px));
-  border: 1px solid #e7e0ef;
-  border-radius: 14px;
-  background: white;
-  color: #344054;
-  box-shadow: 0 10px 36px #33224e33;
-  overflow: hidden;
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-end: calc(var(--admin-agent-size) + 12px);
+    display: flex;
+    flex-direction: column;
+    width: min(360px, calc(100dvw - 2 * var(--admin-agent-edge)));
+    height: min(420px, calc(100dvh - var(--admin-agent-bottom) - var(--admin-agent-size) - 24px));
+    border: 1px solid #e7e0ef;
+    border-radius: 14px;
+    background: white;
+    color: #344054;
+    box-shadow: 0 10px 36px #33224e33;
+    overflow: hidden;
 }
-.panel:focus-visible { outline: 2px solid #8b62c2; outline-offset: 2px; }
+.panel:focus-visible {
+    outline: 2px solid #8b62c2;
+    outline-offset: 2px;
+}
 /* 标题栏为浅紫底，与白色消息区拉开层次，收起按钮始终保持在右上角可见。 */
-.header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 8px 16px; background: #f7f2fc; }
-.header h2 { margin: 0; color: #55387a; font-size: 16px; }
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px 8px 16px;
+    background: #f7f2fc;
+}
+.header h2 {
+    margin: 0;
+    color: #55387a;
+    font-size: 16px;
+}
 /* 消息区独立滚动，使收起按钮和输入区始终可用。 */
-.messages { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; }
-.messages p { margin: 0; color: #667085; }
+.messages {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px 16px;
+}
+.messages p {
+    margin: 0;
+    color: #667085;
+}
 /* 输入区固定在面板底部，与消息区用细分隔线分开；textarea 禁止手动缩放，避免撑破定高的面板。 */
-.composer { display: flex; gap: 8px; align-items: end; padding: 10px 12px; border-top: 1px solid #e7e0ef; }
-.composer textarea { resize: none; }
+.composer {
+    display: flex;
+    gap: 8px;
+    align-items: end;
+    padding: 10px 12px;
+    border-top: 1px solid #e7e0ef;
+}
+.composer textarea {
+    resize: none;
+}

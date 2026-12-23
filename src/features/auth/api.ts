@@ -6,39 +6,48 @@
  * 会话是否有效一律以服务端 401 为准，本模块不做本地推测。
  */
 
+import { apiFetch } from '../../shared/http/client';
+
 /**
  * 登录表单提交的凭据。
  *
  * account 最长 128 字符，与后端 LoginBody 的限制对齐；password 原样上传，
  * 前端不裁剪空格，也不做强度校验。
  */
-export interface LoginValues { account: string; password: string }
+export interface LoginValues {
+    account: string;
+    password: string;
+}
 
 /**
  * 服务端返回的最小管理员身份，字段与 app/auth/schemas.py 的 Identity 一致。
  *
- * role 目前只作账号菜单中的身份展示，前端不依据它放行或拦截请求。
+ * 写入入口以 /me 返回的明确布尔授权为准，服务端在提交时再次校验。
  */
-export interface AdminIdentity { id: string; name: string; role: string }
+export interface AdminIdentity {
+    id: string;
+    name: string;
+    role: string;
+    write_capabilities?: Partial<Record<string, boolean>>;
+}
 
 /**
  * 提交管理员凭据，返回原始响应由调用方解释结果。
  *
  * POST /api/auth/login，成功后服务端写入 HttpOnly 会话 Cookie，前端读取不到令牌，
- * 因此这里不解析正文。401 表示凭据无效，503 表示认证服务不可用，由登录页分支出
+ * 普通登录返回身份，临时密码登录返回改密挑战。401 表示凭据无效，503 表示认证服务不可用，由登录页分支出
  * 不同提示，本函数不把状态码转换成异常。
  *
  * @param values 表单收集的账号与原始密码。
- * @returns 未经解析的 HTTP 响应，调用方只需读取 status 与 ok。
+ * @returns 未经解析的 HTTP 响应，调用方按状态处理并解析成功正文。
  * @throws 网络中断或请求被浏览器拒绝时抛出 fetch 异常。
  */
 export function loginAdmin(values: LoginValues): Promise<Response> {
-  return fetch('/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify(values),
-  })
+    return apiFetch('/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+    });
 }
 
 /**
@@ -53,16 +62,32 @@ export function loginAdmin(values: LoginValues): Promise<Response> {
  * @throws 请求失败、非 401 的错误状态，或身份缺字段、字段类型不符时抛出。
  */
 export async function fetchAdminIdentity(signal: AbortSignal): Promise<AdminIdentity | null> {
-  const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal })
-  // 401 表示没有可用会话，其余失败响应进入守卫的重试分支。
-  if (response.status === 401) return null
-  if (!response.ok) throw new Error('无法验证登录状态')
-  const identity: unknown = await response.json()
-  // 只接受 id、name、role 三个字符串字段，多余字段忽略，缺字段或类型不符直接抛错。
-  if (typeof identity !== 'object' || identity === null || !('id' in identity) || !('name' in identity) || !('role' in identity) || typeof identity.id !== 'string' || typeof identity.name !== 'string' || typeof identity.role !== 'string') {
-    throw new Error('管理员身份格式错误')
-  }
-  return { id: identity.id, name: identity.name, role: identity.role }
+    const response = await apiFetch('/me', { signal });
+    // 401 表示没有可用会话，其余失败响应进入守卫的重试分支。
+    if (response.status === 401) return null;
+    if (!response.ok) throw new Error('无法验证登录状态');
+    const identity: unknown = await response.json();
+    // 缺失的能力按只读处理，字符串或数字不得被当成授权。
+    if (
+        typeof identity !== 'object' ||
+        identity === null ||
+        !('id' in identity) ||
+        !('name' in identity) ||
+        !('role' in identity) ||
+        typeof identity.id !== 'string' ||
+        typeof identity.name !== 'string' ||
+        typeof identity.role !== 'string'
+    ) {
+        throw new Error('管理员身份格式错误');
+    }
+    const permissions = 'write_capabilities' in identity ? identity.write_capabilities : null;
+
+    const granted =
+        permissions && typeof permissions === 'object' && !Array.isArray(permissions)
+            ? Object.fromEntries(Object.entries(permissions).map(([key, enabled]) => [key, enabled === true]))
+            : {};
+
+    return { id: identity.id, name: identity.name, role: identity.role, write_capabilities: granted };
 }
 
 /**
@@ -74,6 +99,6 @@ export async function fetchAdminIdentity(signal: AbortSignal): Promise<AdminIden
  * @throws 网络异常或服务端拒绝退出时抛出，由账号菜单提示并保留当前界面。
  */
 export async function logoutAdmin(): Promise<void> {
-  const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
-  if (!response.ok && response.status !== 401) throw new Error('退出失败，请稍后重试。')
+    const response = await apiFetch('/logout', { method: 'POST' });
+    if (!response.ok && response.status !== 401) throw new Error('退出失败，请稍后重试。');
 }

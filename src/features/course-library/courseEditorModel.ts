@@ -6,33 +6,8 @@
  * validateCourseEditor 与 coursePayload 分别服务于保存前校验和字段整理。
  */
 
-import { courseVersionFieldErrors } from '../learning-data/validation'
-import type { Chapter, CourseContent, CourseRecord, CourseVersion, RouteRecord } from '../learning-data/types'
-
-/**
- * 按版本号选出编号最大的版本。
- *
- * 调用方需要最新已发布正文时使用；没有版本记录时返回 undefined，由调用方决定回退内容。
- *
- * @param course 含版本记录的课程。
- * @returns 编号最大的版本，没有版本时返回 undefined。
- */
-export function latestVersion(course: CourseRecord): CourseVersion | undefined {
-  return course.versions.reduce<CourseVersion | undefined>((latest, version) =>
-    !latest || version.version > latest.version ? version : latest, undefined)
-}
-
-/**
- * 取课程当前应展示的正文：优先未发布的草稿，其次最新版本。
- *
- * 草稿代表管理员尚未发布的修改，存在时即使内容为空也不回退，避免编辑结果被旧版本遮住。
- *
- * @param course 含草稿及版本的课程。
- * @returns 草稿或最新版本正文，两者都没有时返回 undefined。
- */
-export function currentContent(course: CourseRecord) {
-  return course.draft ?? latestVersion(course)?.content
-}
+import { courseVersionFieldErrors } from '../learning-data/validation';
+import type { Chapter, CourseContent, RouteRecord } from '../learning-data/types';
 
 /**
  * 查找直接引用该课程、或把它作为先修课的路线。
@@ -44,11 +19,13 @@ export function currentContent(course: CourseRecord) {
  * @returns 每条匹配路线只出现一次的列表。
  */
 export function referencingRoutes(routes: RouteRecord[], id: string) {
-  return routes.filter((route) => [route.draft, route.published].some((content) =>
-    content?.stages.some((stage) => stage.courses.some((ref) =>
-      ref.course_id === id || ref.prerequisite_id === id,
-    )),
-  ))
+    return routes.filter((route) =>
+        [route.draft, route.published].some((content) =>
+            content?.stages.some((stage) =>
+                stage.courses.some((ref) => ref.course_id === id || ref.prerequisite_id === id),
+            ),
+        ),
+    );
 }
 
 /**
@@ -60,11 +37,11 @@ export function referencingRoutes(routes: RouteRecord[], id: string) {
  * @returns 从 1 开始连续编号的新数组。
  */
 export function renumber(chapters: Chapter[]): Chapter[] {
-  return chapters.map((chapter, index) => ({
-    ...chapter,
-    no: index + 1,
-    tasks: chapter.tasks.map((task, taskIndex) => ({ ...task, no: taskIndex + 1 })),
-  }))
+    return chapters.map((chapter, index) => ({
+        ...chapter,
+        no: index + 1,
+        tasks: chapter.tasks.map((task, taskIndex) => ({ ...task, no: taskIndex + 1 })),
+    }));
 }
 
 /**
@@ -78,11 +55,11 @@ export function renumber(chapters: Chapter[]): Chapter[] {
  * @returns 移动后的新数组，越界时返回原数组。
  */
 export function moveItem<T>(items: T[], index: number, offset: -1 | 1): T[] {
-  const target = index + offset
-  if (index < 0 || index >= items.length || target < 0 || target >= items.length) return items
-  const next = [...items]
-  next.splice(target, 0, ...next.splice(index, 1))
-  return next
+    const target = index + offset;
+    if (index < 0 || index >= items.length || target < 0 || target >= items.length) return items;
+    const next = [...items];
+    next.splice(target, 0, ...next.splice(index, 1));
+    return next;
 }
 
 /**
@@ -94,36 +71,14 @@ export function moveItem<T>(items: T[], index: number, offset: -1 | 1): T[] {
  * @returns 合法链接，格式无效时返回 undefined。
  */
 export function safeResourceUrl(value?: string) {
-  const text = value?.trim() ?? ''
-  if (!/^https?:\/\//i.test(text)) return undefined
-  try {
-    new URL(text)
-    return text
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * 复制课程正文并重新分配章节与任务 ID。
- *
- * 名称先截断到 200 字以内再追加“（副本）”；资料引用与章节要点按值复制，副本仍指向同一批资料。
- *
- * @param content 来源课程正文。
- * @returns 带有副本后缀且字段已整理的新课程正文。
- */
-export function copyContent(content: CourseContent): CourseContent {
-  const suffix = '（副本）'
-  const copy = editorContent(content)
-  return coursePayload({
-    ...copy,
-    name: copy.name.trim().slice(0, 200 - suffix.length) + suffix,
-    chapters: copy.chapters.map((chapter) => ({
-      ...chapter,
-      chapter_id: crypto.randomUUID(),
-      tasks: chapter.tasks.map((task) => ({ ...task, task_id: crypto.randomUUID() })),
-    })),
-  })
+    const text = value?.trim() ?? '';
+    if (!/^https?:\/\//i.test(text)) return undefined;
+    try {
+        new URL(text);
+        return text;
+    } catch {
+        return undefined;
+    }
 }
 
 /**
@@ -136,14 +91,18 @@ export function copyContent(content: CourseContent): CourseContent {
  * @returns 排序并重新编号的编辑内容，省略来源时返回空白草稿。
  */
 export function editorContent(content?: CourseContent): CourseContent {
-  if (!content) return { name: '', description: '', chapters: [] }
-  return {
-    ...content,
-    chapters: renumber([...content.chapters].sort((a, b) => a.no - b.no).map((chapter) => ({
-      ...chapter,
-      tasks: [...chapter.tasks].sort((a, b) => a.no - b.no),
-    }))),
-  }
+    if (!content) return { name: '', description: '', chapters: [] };
+    return {
+        ...content,
+        chapters: renumber(
+            [...content.chapters]
+                .sort((a, b) => a.no - b.no)
+                .map((chapter) => ({
+                    ...chapter,
+                    tasks: [...chapter.tasks].sort((a, b) => a.no - b.no),
+                })),
+        ),
+    };
 }
 
 /**
@@ -155,9 +114,9 @@ export function editorContent(content?: CourseContent): CourseContent {
  * @returns 首条校验提示，合法时为空字符串。
  */
 function nameError(name: string) {
-  if (!name.trim()) return '名称不能为空'
-  if (name.trim().length > 200) return '名称最多 200 字'
-  return ''
+    if (!name.trim()) return '名称不能为空';
+    if (name.trim().length > 200) return '名称最多 200 字';
+    return '';
 }
 
 /**
@@ -171,64 +130,81 @@ function nameError(name: string) {
  * @returns 以字段键索引的错误位置与提示。
  */
 export function validateCourseEditor(content: CourseContent, mode: 'draft' | 'version') {
-  const errors = new Map<string, { location: string; message: string }>()
-  /**
-   * 登记当前字段的校验失败。
-   *
-   * 提示为空表示通过，调用方无需在每处校验前判断结果。
-   *
-   * @param key 字段错误索引，与界面查询错误时的键一致。
-   * @param location 显示在错误摘要中的位置。
-   * @param message 校验提示，留空时不登记。
-   */
-  function check(key: string, location: string, message: string) {
-    if (message) errors.set(key, { location, message })
-  }
-  check('name', '课程', nameError(content.name))
-  if (mode === 'version') {
-    const fields = courseVersionFieldErrors(content)
-    check('level', '课程等级', fields.level)
-    check('cohort_ids', '适用期次', fields.cohort_ids)
-  }
-  // 两个链接都可选，留空时跳过格式校验；填写后必须是完整的 HTTP 或 HTTPS 地址。
-  check('web_url', '网课链接', !content.web_url?.trim() || safeResourceUrl(content.web_url) ? '' : '请输入完整的 HTTP 或 HTTPS 链接')
-  check('disk_url', '网盘链接', !content.disk_url?.trim() || safeResourceUrl(content.disk_url) ? '' : '请输入完整的 HTTP 或 HTTPS 链接')
-  // 章节与任务的数量上限对应编辑器中新增按钮的禁用条件，避免加出无法保存的内容。
-  check('chapters', '章节目录', content.chapters.length > 500 ? '最多 500 章' : '')
-  content.chapters.forEach((chapter, index) => {
-    const location = '第 ' + (index + 1) + ' 章'
-    check(chapter.chapter_id, location, nameError(chapter.name))
-    check(chapter.chapter_id + '-tasks', location, chapter.tasks.length > 200 ? '最多 200 项任务' : '')
-    chapter.tasks.forEach((task, taskIndex) => {
-      const taskLocation = location + ' · 第 ' + (taskIndex + 1) + ' 项任务'
-      check(task.task_id, taskLocation, nameError(task.name))
-      check(task.task_id + '-minutes', taskLocation,
-        Number.isSafeInteger(task.estimated_minutes) && task.estimated_minutes >= 0 ? '' : '预计用时须为非负整数')
-    })
-  })
-  return errors
+    const errors = new Map<string, { location: string; message: string }>();
+    /**
+     * 登记当前字段的校验失败。
+     *
+     * 提示为空表示通过，调用方无需在每处校验前判断结果。
+     *
+     * @param key 字段错误索引，与界面查询错误时的键一致。
+     * @param location 显示在错误摘要中的位置。
+     * @param message 校验提示，留空时不登记。
+     */
+    function check(key: string, location: string, message: string) {
+        if (message) errors.set(key, { location, message });
+    }
+    check('name', '课程', nameError(content.name));
+    if (mode === 'version') {
+        const fields = courseVersionFieldErrors(content);
+        check('level', '课程等级', fields.level);
+        check('cohort_ids', '适用期次', fields.cohort_ids);
+    }
+    // 两个链接都可选，留空时跳过格式校验；填写后必须是完整的 HTTP 或 HTTPS 地址。
+    check(
+        'web_url',
+        '网课链接',
+        !content.web_url?.trim() || safeResourceUrl(content.web_url) ? '' : '请输入完整的 HTTP 或 HTTPS 链接',
+    );
+    check(
+        'disk_url',
+        '网盘链接',
+        !content.disk_url?.trim() || safeResourceUrl(content.disk_url) ? '' : '请输入完整的 HTTP 或 HTTPS 链接',
+    );
+    // 章节与任务的数量上限对应编辑器中新增按钮的禁用条件，避免加出无法保存的内容。
+    check('chapters', '章节目录', content.chapters.length > 500 ? '最多 500 章' : '');
+    content.chapters.forEach((chapter, index) => {
+        const location = '第 ' + (index + 1) + ' 章';
+        check(chapter.chapter_id, location, nameError(chapter.name));
+        check(chapter.chapter_id + '-tasks', location, chapter.tasks.length > 200 ? '最多 200 项任务' : '');
+        chapter.tasks.forEach((task, taskIndex) => {
+            const taskLocation = location + ' · 第 ' + (taskIndex + 1) + ' 项任务';
+            check(task.task_id, taskLocation, nameError(task.name));
+            check(
+                task.task_id + '-minutes',
+                taskLocation,
+                Number.isSafeInteger(task.estimated_minutes) && task.estimated_minutes >= 0
+                    ? ''
+                    : '预计用时须为非负整数',
+            );
+        });
+    });
+    return errors;
 }
 
 /**
  * 整理提交字段：去除名称与链接首尾空白、去掉重复期次并重新编号。
  *
- * 复制课程时与 copyContent 组合使用；可选字段保持 undefined，避免把未提供的等级或链接写成空串。
+ * 可选字段保持 undefined，避免把未提供的等级或链接写成空串。
  *
  * @param content 编辑中的课程正文。
  * @returns 已整理并去除重复期次的正文。
  */
 export function coursePayload(content: CourseContent): CourseContent {
-  return {
-    ...content,
-    ...(content.level !== undefined && { level: content.level.trim() }),
-    ...(content.cohort_ids !== undefined && { cohort_ids: [...new Set(content.cohort_ids.map((period) => period.trim()).filter(Boolean))] }),
-    name: content.name.trim(),
-    ...(content.web_url !== undefined && { web_url: content.web_url.trim() }),
-    ...(content.disk_url !== undefined && { disk_url: content.disk_url.trim() }),
-    chapters: renumber(content.chapters.map((chapter) => ({
-      ...chapter,
-      name: chapter.name.trim(),
-      tasks: chapter.tasks.map((task) => ({ ...task, name: task.name.trim() })),
-    }))),
-  }
+    return {
+        ...content,
+        ...(content.level !== undefined && { level: content.level.trim() }),
+        ...(content.cohort_ids !== undefined && {
+            cohort_ids: [...new Set(content.cohort_ids.map((period) => period.trim()).filter(Boolean))],
+        }),
+        name: content.name.trim(),
+        ...(content.web_url !== undefined && { web_url: content.web_url.trim() }),
+        ...(content.disk_url !== undefined && { disk_url: content.disk_url.trim() }),
+        chapters: renumber(
+            content.chapters.map((chapter) => ({
+                ...chapter,
+                name: chapter.name.trim(),
+                tasks: chapter.tasks.map((task) => ({ ...task, name: task.name.trim() })),
+            })),
+        ),
+    };
 }

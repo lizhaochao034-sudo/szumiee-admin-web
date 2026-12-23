@@ -26,3 +26,12 @@ dist-ssr
 # Playwright
 /playwright-report/
 /test-results/
+
+# Playwright 产物
+test-results-*/
+playwright-report/
+
+# Next.js 与 TypeScript 生成文件
+.next/
+*.tsbuildinfo
+next-env.d.ts
