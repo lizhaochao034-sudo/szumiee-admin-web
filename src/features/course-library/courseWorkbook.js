@@ -347,7 +347,10 @@ export async function readWorkbookRows(file, expectedHeaders = HEADERS) {
 export async function readCourseWorkbook(file) {
     const rows = await readWorkbookRows(file);
     return rows.map(({ rowNumber, fields }) => {
-        const tasks = fields[4].split('\n').map((task) => task.trim()).filter(Boolean);
+        const tasks = fields[4]
+            .split('\n')
+            .map((task) => task.trim())
+            .filter(Boolean);
         if (tasks.length > LIMIT.tasks) fail('第' + rowNumber + '行任务超过200条。');
         return {
             rowNumber,
