@@ -95,7 +95,8 @@ src/
 │   │   ├── ProgressReport.tsx      正式课程完成情况与报名明细
 │   │   └── ReleasedCourseAudit.tsx 发布课程人数与名单核对
 │   ├── organizations/           部门、训练营、助教任期及课程与教室分工
-│   │   └── index.ts             组织与助教任期的公开路由入口
+│   │   ├── index.ts             组织与助教任期的公开路由入口
+│   │   └── member-directory/    通知选人和部门添加成员共用的名单读取与选择组件
 │   ├── certifications/          工程师认定、证书、模板上传及徽章颁发
 │   │   ├── index.ts             认定工作台与徽章的公开路由入口
 │   │   ├── applicationDetail.ts   申请身份、审核快照、材料引用与终审资格核对
@@ -147,7 +148,7 @@ docs/
 
 - `app/` 和 `layouts/` 装配页面与导航，`admin-pages/` 协调跨模块页面状态，`features/` 封装业务。跨域复用优先使用公开入口、组件、函数或类型。路由编排中的 `CourseDetail` 复用课程库的 `SharedCourseAssignments`，改动时同时验证两个入口。
 - 学习工作区由 URL 表达选中的路线、课程和章节。优先用 `features/learning-data/` 处理学习数据，用 [HTTP 客户端](src/shared/http/client.ts) 的 `apiFetch` / `sameFetch` 统一处理同源请求、超时和错误。
-- `shared/` 仅放可跨域复用的基础功能。当前 [useDirectory.ts](src/shared/useDirectory.ts) 引用了 [organizations/data.ts](src/features/organizations/data.ts)，既服务于收件人选择，也服务于部门变更。若后续调整，应先覆盖两个使用方，再拆分目录业务请求与通用读取逻辑。
+- `shared/` 仅放可跨域复用的基础功能。通知选人和部门添加成员共用组织管理模块的 [useDirectory](src/features/organizations/member-directory/useDirectory.ts) 和 [MemberChoices](src/features/organizations/member-directory/MemberChoices.tsx)。前者通过 [requestData](src/features/organizations/data.ts) 分页读取并校验完整名单，后者负责搜索和勾选。
 - 复杂页面优先沿用现有的状态钩子、展示组件、数据适配分工。维护徽章页面或路线编排时，避免继续把跨域请求、表单状态和下载校验堆到一个组件中。
 
 参阅[架构说明](docs/architecture.md)和[协作约定](AGENTS.md)。历史设计与当前行为有差异时，以同版源码、接口契约和相应测试为准。
@@ -189,7 +190,7 @@ npm run test:e2e -- -c playwright.preview.config.ts
 
 ## 依赖检查
 
-本次检查在 174 个源码文件中识别出 578 条本地引用、103 条跨业务引用、4 条已登记的导航例外和 1 条反向依赖诊断。未发现运行时循环。11 个文件未从应用入口追踪到运行路径，其中可能包含纯类型或兼容用途，不能据此直接删除。
+本次检查覆盖 164 个源码文件，识别出 554 条本地引用、97 条跨业务引用和 4 条已登记的导航例外。反向依赖和运行时循环均为 0。唯一未出现在运行路径中的 [routeManagement/model.tsx](src/features/learning-routes/routeManagement/model.tsx) 提供学习路线类型定义，仍需保留。
 
 在 Web 仓库根目录使用 Node.js 24 和 Git。脚本从自身位置定位仓库，仅使用 Node.js 内置模块和本地 Git，无需安装 npm 依赖。
 
@@ -202,7 +203,7 @@ node scripts/check-code-style.mjs --check scripts/check-dependencies.mjs
 
 - 检查当前工作树 `src/` 中 Git 已跟踪或未被忽略的 `.js/.jsx/.mjs/.cjs/.ts/.tsx/.mts/.cts` 文件（含声明文件）。其他 `src/` 文件仅作本地目标解析，`tests/`、`dist/`、`node_modules/` 和后端均在范围之外。
 - 从 `src/app/layout.tsx`、`src/app/[[...path]]/page.tsx` 出发，跟踪静态导入、转导出和字符串字面量动态导入。扫描器识别相对路径、`/src/` 和 `@/`（按 src 解析），不负责给构建器配置别名。纯类型边参与分层检查，不参与运行时可达性和循环检查。
-- `diagnostics` 列出逆向依赖、未解析的本地路径，以及扫描识别到的非字面量 `import()`、`import.meta.glob()` 或 `require()` 等不支持写法，有诊断时退出 `1`。`--details` 展开跨 feature 引用供人工核对公开入口。`noRuntimePath` 列出未从入口到达的非声明源码，仅供盘点，判定删除前还需检查测试与兼容用途。运行时循环附带 cycle 路径。当前 shared/useDirectory.ts 依赖 features/organizations/data，检查会如实返回非零，未加入例外。
+- `diagnostics` 列出逆向依赖、未解析的本地路径，以及扫描识别到的非字面量 `import()`、`import.meta.glob()` 或 `require()` 等不支持写法，有诊断时退出 `1`。`--details` 展开跨 feature 引用供人工核对公开入口。`noRuntimePath` 列出未从入口到达的非声明源码，仅供盘点，判定删除前还需检查测试与兼容用途。运行时循环附带 cycle 路径。
 
 `baseline` 仅允许以下四个源文件各保留一条到 `src/app/navigation.ts` 的静态引用，其他文件回引或同一文件新增第二条均会触发诊断。
 

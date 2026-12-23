@@ -1,8 +1,8 @@
 import { Modal, Button, Checkbox, Input, Alert, Spin } from 'antd';
 import { TeamOutlined } from '@ant-design/icons';
 import { useState, useEffect } from 'react';
-import { MemberChoices } from '../../shared/MemberChoices';
-import { useDirectory, type DirectoryRow } from '../../shared/useDirectory';
+import { MemberChoices } from '../organizations/member-directory/MemberChoices';
+import { useDirectory, type DirectoryRow } from '../organizations/member-directory/useDirectory';
 import { requestResource } from './transport';
 
 export interface Member {

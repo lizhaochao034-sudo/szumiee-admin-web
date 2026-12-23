@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { requestData } from '../features/organizations/data';
+import { requestData } from '../data';
 export type DirectoryRow = {
     account_id: string;
     name: string;

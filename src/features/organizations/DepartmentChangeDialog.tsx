@@ -1,8 +1,8 @@
 // 规划并确认单部门成员变更，按读取版本原子提交职务和任期调整。
 import { useRef, useState } from 'react';
 import { Alert, Button, Modal, Select } from 'antd';
-import { MemberChoices } from '../../shared/MemberChoices';
-import { useDirectory } from '../../shared/useDirectory';
+import { MemberChoices } from './member-directory/MemberChoices';
+import { useDirectory } from './member-directory/useDirectory';
 import { requestData } from './data';
 import type { Detail, Member } from './data';
 import { getDepartmentTitles } from './departmentRoster';
