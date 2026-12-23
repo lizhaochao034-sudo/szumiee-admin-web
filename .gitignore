@@ -35,3 +35,7 @@ playwright-report/
 .next/
 *.tsbuildinfo
 next-env.d.ts
+
+# Windows download metadata (WSL and Windows Git)
+*:Zone.Identifier
+*Zone.Identifier
