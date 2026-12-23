@@ -71,7 +71,7 @@ function useDirectoryPage<T>(endpoint: 'admin-accounts' | 'members', role = '', 
                 if (!controller.signal.aborted) setResponse({ key, error: String(reason) });
             });
         return () => controller.abort();
-    }, [key, path]);
+    }, [key, path, endpoint, offset]);
 
     function changePage(page: number) {
         // 只能按记录返回已访问的页，或向前读取服务端给出的下一页。
