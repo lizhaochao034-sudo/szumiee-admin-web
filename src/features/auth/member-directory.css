@@ -50,22 +50,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.people-members .member-list-card .ant-table-thead > tr > th {
-    background: #f9f7fb;
-    color: #625b70;
-    font-weight: 500;
-    padding: 13px 14px;
-}
-
-.people-members .member-list-card .ant-table-thead > tr > th::before {
-    display: none;
-}
-
-.people-members .member-list-card .ant-table-tbody > tr > td {
-    color: #343449;
-    padding: 13px 14px;
-    overflow-wrap: anywhere;
-}
 .member-column-filter {
     display: inline-flex;
     align-items: center;
@@ -104,58 +88,476 @@
     white-space: nowrap;
 }
 
-.member-pill[data-tone='active'] {
-    background: #e6f3ec;
-    color: #24664e;
-}
-
-.member-pill[data-tone='withdrawn'] {
-    background: #fff2e3;
-    color: #8c5623;
-}
-
-.member-row-actions {
-    display: grid;
-    justify-items: start;
-    gap: 3px;
-}
-
-.people-members .member-row-actions :is(a, .ant-btn) {
-    display: inline-flex;
-    align-items: center;
-    height: 27px;
-    padding: 0;
-    color: #704794;
-    font-size: inherit;
-    white-space: nowrap;
-}
-
-.member-row-actions :is(a, .ant-btn):hover {
-    text-decoration: underline;
-}
-
-.member-pagination {
-    padding: 4px 20px 14px;
-}
 .member-list-card .member-active-filters {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border: 1px solid #ece8f1;
-    border-radius: 8px;
-    background: #faf9fc;
+    gap: 6px;
+    padding: 8px;
+    margin: 0 20px 12px;
 }
-.member-list-card .member-active-filters .ant-tag {
-    max-width: 100%;
-    margin: 0;
-    padding: 4px 9px;
-    border: 1px solid #e5dcef;
+.member-active-filters button {
+    font: inherit;
+    font-size: 13px;
+    background: white;
+    border: 1px solid #ded7eb;
     border-radius: 6px;
     color: #51436a;
-    background: #fff;
-    line-height: 20px;
-    white-space: normal;
+    cursor: pointer;
+    padding: 3px 7px;
+    max-width: 100%;
     overflow-wrap: anywhere;
+}
+.people-members {
+    --brand: linear-gradient(110deg, #395ba2, #764a96);
+}
+.member-tools,
+.member-switcher,
+.member-breakdown,
+.people-members .people-metrics .member-sum > div {
+    display: flex;
+    align-items: center;
+}
+.member-tools {
+    gap: 13px;
+    flex-wrap: wrap;
+}
+.member-switcher {
+    background: white;
+    border: 1px solid #e6e1f3;
+    border-radius: 12px;
+    padding: 3px;
+    gap: 2px;
+}
+.member-switcher button {
+    font: inherit;
+    font-size: 14px;
+    background: white;
+    border: 0;
+    border-radius: 9px;
+    height: 40px;
+    padding: 0 15px;
+    cursor: pointer;
+}
+.member-switcher button[aria-pressed='true'],
+.member-tools .ant-btn-primary,
+.member-list-controls .ant-btn-primary,
+.roster-batch .ant-btn-primary,
+.roster-filter .ant-btn-primary,
+.member-grid .ant-checkbox-checked .ant-checkbox-inner,
+.member-pagination button[aria-current] {
+    background: linear-gradient(110deg, #395ba2, #764a96) !important;
+    color: white !important;
+    border-color: transparent !important;
+    box-shadow: 0 2px 1px #43316b30;
+}
+.member-tools .ant-btn {
+    height: 40px;
+    border-radius: 9px;
+    font-size: 14px;
+    padding-inline: 12px;
+}
+.people-members .people-metrics .member-sum {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 8px;
+    padding-block: 12px;
+}
+.member-sum strong {
+    line-height: 1.15;
+    margin: 0 6px 0 12px;
+}
+.member-breakdown {
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.member-breakdown span + span {
+    border-left: 1px solid #e3dfee;
+    padding-left: 16px;
+    line-height: 15px;
+}
+.member-breakdown b {
+    color: #544879;
+    font-size: 15px;
+    margin: 0 4px;
+}
+.member-anchor {
+    min-width: 0;
+    scroll-margin-top: calc(var(--admin-header-height) + 10px);
+}
+.member-grid {
+    margin-top: 8px;
+    overflow-x: auto;
+}
+.member-grid table {
+    width: 100%;
+    min-width: 986px;
+    table-layout: fixed;
+    border-collapse: collapse;
+    color: #343449;
+    font-size: 13px;
+}
+.member-grid :is(th, td) {
+    text-align: center;
+    vertical-align: middle;
+    border-bottom: 1px solid #eee9f5;
+    overflow-wrap: anywhere;
+}
+.member-grid th {
+    height: 47px;
+    padding: 0 3px;
+    color: #625b70;
+    background: #f9f7fb;
+    font-weight: 500;
+}
+.member-grid td {
+    height: 70px;
+    padding: 8px 4px;
+    box-sizing: border-box;
+}
+.member-grid tr:hover td {
+    background: #faf9fe;
+}
+.member-grid tr:has(:checked) td {
+    background: #f5f3fc;
+}
+.member-grid .roster-name {
+    width: 84px;
+    margin: auto;
+    display: block;
+    text-align: left;
+    line-height: 21px;
+}
+.member-grid small {
+    display: block;
+    color: #766d88;
+    font-size: 11px;
+}
+.member-grid .member-column-filter {
+    position: relative;
+}
+.member-grid .member-column-filter .anticon {
+    position: absolute;
+    left: calc(100% + 5px);
+    top: 50%;
+    transform: translateY(-50%);
+}
+.member-role-tags {
+    gap: 3px;
+    justify-content: center;
+}
+.member-grid .member-pill {
+    padding-inline: 5px;
+}
+.member-grid .member-pill[data-tone='here'] {
+    color: #087c6d;
+    background: #e5f5f1;
+}
+.member-grid .member-pill[data-tone='active'] {
+    color: #365e9c;
+    background: #e9f0fc;
+}
+.member-grid .member-pill[data-tone='neutral'] {
+    color: #68637c;
+    background: #f1eff6;
+}
+.member-grid .ant-btn-link {
+    padding: 0 3px;
+    color: #604698;
+    font-size: 13px;
+}
+
+.member-pagination {
+    display: flex;
+    justify-content: flex-end;
+    padding: 12px 14px 14px;
+}
+.member-pagination nav {
+    display: flex;
+    gap: 6px;
+    overflow: auto;
+}
+.member-pagination button {
+    flex: none;
+    border: 0;
+    border-radius: 8px;
+    background: white;
+    color: #54486d;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+.member-pagination button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+.member-pagination button:hover:not(:disabled) {
+    background: #f2effa;
+}
+.roster-filter {
+    position: fixed;
+    z-index: 1500;
+    box-sizing: border-box;
+    width: min(244px, 100vw - 16px);
+    padding: 12px;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 6px 25px #231b3929;
+    color: #352f41;
+    font-size: 14px;
+    line-height: 20px;
+}
+.roster-filter[data-expanded='true'] {
+    overflow: auto;
+    max-height: calc(100dvh - 16px);
+}
+.roster-filter[data-expanded='false']::before {
+    content: '';
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    bottom: -5px;
+    left: var(--pointer);
+    transform: translateX(-50%) rotate(45deg);
+    border-radius: 2px;
+    background: white;
+}
+.roster-filter[data-below='true']::before {
+    bottom: auto;
+    top: -5px;
+}
+.roster-trigger,
+.roster-choice > button {
+    background: #fff;
+    border: 1px solid #d9d9d9;
+    border-radius: 10px;
+    padding: 0 10px;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 32px;
+    color: #383349;
+    font: inherit;
+    cursor: pointer;
+}
+.roster-trigger span:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.roster-trigger .anticon,
+.roster-trigger[data-empty='true'] {
+    color: #b7b7b7;
+}
+.roster-trigger:hover,
+.roster-choice > button:hover {
+    border-color: #7952b3;
+}
+.roster-lookup {
+    position: relative;
+}
+.roster-lookup input {
+    border-radius: 8px;
+    padding: 5px 31px 5px 10px;
+    font: inherit;
+    width: 100%;
+    height: 34px;
+    border: 1px solid #ddd8e6;
+    color: #383349;
+    background: white;
+}
+.roster-lookup input:focus {
+    outline: none;
+    border-color: #75539d;
+    box-shadow: 0 0 0 2px #76569c29;
+}
+.roster-lookup .anticon {
+    position: absolute;
+    right: 10px;
+    top: 9px;
+    color: #aaa4b2;
+    pointer-events: none;
+}
+.roster-options {
+    overflow: auto;
+    max-height: min(252px, 45vh);
+    margin: 8px -4px 0;
+    padding: 0 3px;
+}
+.roster-options .ant-checkbox-wrapper {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    padding: 6px 9px;
+    min-height: 34px;
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+.roster-options label:hover {
+    background: #f6f4fa;
+}
+.roster-options label:has(:checked) {
+    color: #574387;
+    background: #f3f0fc;
+}
+.roster-options .ant-checkbox-checked .ant-checkbox-inner {
+    background: linear-gradient(110deg, #395ba2, #764a96);
+    border: 0;
+}
+.filter-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #eeeaf4;
+}
+.filter-actions button:first-child {
+    color: #66508f;
+    padding: 0 6px;
+}
+.roster-choice {
+    position: relative;
+}
+.roster-choice > button {
+    height: 44px;
+    border-radius: 11px;
+}
+.roster-choice [role='listbox'] {
+    position: absolute;
+    top: calc(100% + 6px);
+    width: 100%;
+    background: white;
+    padding: 5px;
+    border: 1px solid #e3e4ee;
+    box-shadow: 0 6px 20px #2734521c;
+    border-radius: 11px;
+    max-height: 210px;
+    overflow: auto;
+    z-index: 6;
+}
+.roster-choice [role='option'] {
+    padding: 0 9px;
+    height: 36px;
+    line-height: 36px;
+    cursor: pointer;
+    border-radius: 7px;
+}
+.roster-choice [data-active='true'] {
+    background: #f4f2fb;
+    color: #604294;
+}
+.roster-choice [aria-selected='true'] {
+    background: #ede8fc;
+    font-weight: 600;
+    color: #573a92;
+}
+.roster-choice [aria-selected='true']::after {
+    content: '✓';
+    float: right;
+}
+.roster-batch [role='status'] {
+    max-height: 30vh;
+    overflow: auto;
+}
+.roster-choice [aria-selected='true'][data-active='true'] {
+    box-shadow: inset 0 0 0 1px #9573c7;
+}
+.roster-choice > button {
+    padding-inline: 14px;
+    color: #27314b;
+    border-color: #d9ddea;
+}
+.roster-choice > button[aria-expanded='true'] {
+    border-color: #7952b3;
+    box-shadow: 0 0 0 3px #7952b315;
+}
+.roster-choice > button[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+}
+
+/* 保持批量表单独立的内边距，避免套用普通详情弹窗的三段式留白。 */
+.roster-batch .ant-modal .ant-modal-container {
+    padding: 24px !important;
+    border-radius: 14px !important;
+    overflow: visible;
+}
+.roster-batch .ant-modal :is(.ant-modal-header, .ant-modal-body, .ant-modal-footer) {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    border: 0 !important;
+    min-height: 0 !important;
+}
+.roster-batch .ant-modal .ant-modal-title {
+    font-size: 17px;
+    line-height: 22px;
+    color: #373349;
+}
+.roster-batch .ant-modal .ant-modal-body {
+    line-height: 19px;
+    overflow: visible;
+}
+.roster-batch .ant-modal-body > p {
+    color: #716982;
+    margin: 11px 0 20px;
+}
+.roster-batch .roster-choice {
+    margin: 6px 0 12px;
+}
+.roster-batch .ant-modal .ant-modal-footer {
+    border-top: 1px solid #eeeaf4 !important;
+    padding-top: 10px !important;
+}
+.roster-batch .ant-modal-footer .ant-btn {
+    padding: 0 14px;
+}
+.roster-batch .ant-modal-body .ant-alert {
+    margin-bottom: 10px;
+}
+.roster-batch .roster-choice [role='listbox'] {
+    line-height: 22px;
+}
+.roster-filter .ant-btn,
+.roster-batch .ant-btn {
+    height: 32px;
+    border-radius: 8px;
+}
+@media (max-width: 700px) {
+    .people-members .people-metrics {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+    .people-members .people-metrics section {
+        min-height: 80px;
+        padding: 12px 16px;
+    }
+    .member-tools,
+    .member-list-controls {
+        gap: 8px;
+    }
+    .member-list-toolbar .member-list-search {
+        width: 100%;
+        min-width: 0;
+    }
+    .member-switcher button {
+        padding-inline: 9px;
+        font-size: 13px;
+    }
+    .member-tools > .ant-btn {
+        padding-inline: 10px;
+        font-size: 13px;
+    }
+}
+.roster-choice > button .anticon {
+    color: #68748e;
+}
+.roster-batch .ant-modal-footer .ant-btn-dangerous {
+    color: #b4242d;
 }

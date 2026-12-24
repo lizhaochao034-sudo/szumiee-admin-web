@@ -3,6 +3,8 @@
 // 页面正文由 react-router 的 Outlet 渲染，受保护路由的注册见 app/AppRoutes.tsx。
 // 桌面侧栏和移动抽屉共用同一份菜单数据，避免两套导航各写一遍文案。
 
+import { useWideLayout } from '../../shared/useWideLayout';
+import { LayoutWidth } from '../../shared/LayoutWidth';
 import { Alert, Avatar, Breadcrumb, Button, Drawer, Dropdown, Layout, Menu, Modal } from 'antd';
 import type { MenuProps } from 'antd';
 import { isLearningPrototypePreview } from '../../features/learning-progress/previewMode';
@@ -41,32 +43,6 @@ import styles from './AdminLayout.module.css';
 
 const { Header, Sider, Content } = Layout;
 
-const widePagePaths = new Set([
-    '/dashboard',
-    '/learning/routes',
-    '/learning/shared',
-    '/learning/progress',
-    '/people/members',
-    '/people/tutors',
-    '/people/seating',
-    '/people/admins',
-    '/people/departments',
-    '/documents',
-    '/notices',
-    '/certifications',
-    '/badges',
-]);
-
-// 按当前页面的横向空间需求选择正文容器。
-// @param pathname 当前路由路径。
-// @param search 当前路由查询参数。
-// @returns 标准或宽版正文布局。
-function resolvePageWidth(pathname: string, search: string): 'standard' | 'wide' {
-    const path = pathname.replace(/\/+$/, '');
-    if (path === '/certifications' && new URLSearchParams(search).get('application')) return 'standard';
-    if (path.startsWith('/learning/progress/students/')) return 'wide';
-    return widePagePaths.has(path) ? 'wide' : 'standard';
-}
 // 菜单图标键，取值须与 app/navigation.ts 的 AdminIcon 一致，iconMap 要覆盖全部键。
 type IconName = 'dashboard' | 'learning' | 'people' | 'mail' | 'certificate' | 'folder' | 'agent' | 'settings';
 // 菜单图标表，把导航配置中的图标名解析成图标组件，桌面侧栏和移动抽屉共用。
@@ -125,7 +101,7 @@ export default function AdminLayout() {
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [collapsed, setCollapsed] = useState(false);
     const current = findAdminPage(location.pathname);
-    const pageWidth = resolvePageWidth(location.pathname, location.search);
+    const wide = useWideLayout();
     const learningProgress = current?.page.path === '/learning/progress';
     const organization = new URLSearchParams(location.search).get('organization');
     const departmentDetail = current?.page.path === '/people/departments' && organization?.startsWith('department:');
@@ -262,6 +238,7 @@ export default function AdminLayout() {
     // 侧栏只挂桌面端；移动抽屉复用同一份菜单和账号入口，二者开合状态互不影响。
     return (
         <Layout
+            data-wide={wide}
             className={[
                 styles.layout,
                 learningProgress && styles.learningProgress,
@@ -274,7 +251,7 @@ export default function AdminLayout() {
             <Sider
                 id="admin-sidebar"
                 className={styles.sidebar}
-                width={224}
+                width={228}
                 collapsedWidth={76}
                 collapsed={collapsed}
                 theme="light"
@@ -327,9 +304,10 @@ export default function AdminLayout() {
                             />
                         </div>
                     )}
+                    <LayoutWidth />
                 </Header>
                 <Content className={styles.content}>
-                    <main className={styles.pageFrame} data-page-width={pageWidth}>
+                    <main className={styles.pageFrame} data-page-width={wide ? 'wide' : 'standard'}>
                         <Outlet />
                     </main>
                 </Content>

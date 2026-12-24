@@ -17,11 +17,12 @@
 
 /* 页面留白、顶栏高度和浮窗尺寸集中声明，桌面与窄屏只在断点处覆盖数值。 */
 .layout {
-    --admin-page-gutter: clamp(20px, 2vw, 32px);
-    --admin-page-standard: 1320px;
-    --admin-page-wide: 1840px;
+    --admin-page-gutter: 26px;
+    --admin-page-standard: 1120px;
+    --content: var(--admin-page-standard);
+    --admin-page-wide: 1480px;
     --admin-header-height: 76px;
-    --admin-content-top: 20px;
+    --admin-content-top: 22px;
     --admin-agent-size: 52px;
     --admin-agent-edge: max(var(--admin-page-gutter), env(safe-area-inset-right));
     --admin-agent-bottom: max(16px, env(safe-area-inset-bottom));
@@ -181,24 +182,26 @@
     align-items: center;
     gap: 14px;
     height: var(--admin-header-height);
-    padding-inline: 24px;
+    padding-inline: var(--admin-page-gutter);
     border-bottom: 1px solid #eee8f4;
     background: #fff;
 }
 /* 正文左右留白取自布局变量，底部留出浮窗空间，滚到页尾时按钮也不遮挡内容。 */
 .content {
     min-width: 0;
-    padding: var(--admin-content-top) var(--admin-page-gutter) var(--admin-agent-clearance);
+    padding: 0 0 calc(var(--admin-agent-clearance) - 16px);
 }
-/* 按路由选择宽度，超宽视口居中，窄视口可随外层伸缩。 */
+/* 按用户偏好选择宽度，超宽视口居中，窄视口可随外层伸缩。 */
 .pageFrame {
     inline-size: 100%;
     min-inline-size: 0;
-    max-inline-size: var(--admin-page-standard);
+    box-sizing: border-box;
+    max-width: var(--content);
+    padding: var(--admin-content-top) var(--admin-page-gutter) 16px;
     margin-inline: auto;
 }
-.pageFrame[data-page-width='wide'] {
-    max-inline-size: var(--admin-page-wide);
+.layout[data-wide='true'] {
+    --content: var(--admin-page-wide);
 }
 /* 窄屏菜单按钮默认隐藏，只在 991px 以下的断点内显示。 */
 .mobileToggle:global(.ant-btn) {
@@ -338,5 +341,35 @@
     }
     .prototypePreview .header :global(.ant-breadcrumb) {
         margin-inline-start: 6px;
+    }
+}
+
+.header :global(.ant-breadcrumb) {
+    min-width: 0;
+    overflow: hidden;
+    max-height: 48px;
+}
+@media (max-width: 540px) {
+    .header :global(.ant-breadcrumb li:not(:last-child)) {
+        display: none;
+    }
+}
+
+/* 人员管理在平板宽度下仍按整合稿保留正文边距。 */
+@media (min-width: 701px) and (max-width: 991px) {
+    .layout:has(:global(.people-members), :global(#member-enrollment)) {
+        --admin-content-top: 22px;
+        --admin-page-gutter: 26px;
+    }
+    .layout:has(:global(.people-members), :global(#member-enrollment)) .header:global(.ant-layout-header) {
+        padding-inline: 12px;
+        gap: 12px;
+    }
+}
+@media (max-width: 700px) {
+    .layout:has(:global(.people-members), :global(#member-enrollment))
+        .header
+        :global(.ant-breadcrumb li:not(:last-child)) {
+        display: none;
     }
 }

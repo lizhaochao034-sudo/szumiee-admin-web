@@ -9,6 +9,9 @@ import type { CampYears, Layout, Person, Room, Seat } from './seatingApi';
 import './seating.css';
 
 type Props = {
+    directoryCamp?: boolean;
+    selectedYear?: number;
+    onSelectYear?: (year: number) => void;
     editing: boolean;
     memberId: string;
     name?: string;
@@ -23,7 +26,17 @@ export function MemberSeatSection(props: Props) {
     return <MemberSeats key={props['memberId']} {...props} />;
 }
 
-function MemberSeats({ editing, memberId, name, username, onViewSeat, actionTarget }: Props) {
+function MemberSeats({
+    directoryCamp,
+    selectedYear,
+    onSelectYear,
+    editing,
+    memberId,
+    name,
+    username,
+    onViewSeat,
+    actionTarget,
+}: Props) {
     const [preferred, setPreferred] = useState(0);
     const [version, refresh] = useState(0);
     const [isOpen, setOpen] = useState(false);
@@ -32,7 +45,8 @@ function MemberSeats({ editing, memberId, name, username, onViewSeat, actionTarg
     const [campAttempt, retryCamps] = useState(0);
     const camps = useSeatRead<CampYears>('/members/' + account + '/camps', campAttempt);
     const years = camps.data?.years ?? [];
-    const year = years.includes(preferred) ? preferred : years[0];
+    const requested = directoryCamp ? (selectedYear ?? preferred) : preferred;
+    const year = years.includes(requested) ? requested : years[0];
     const path = year ? '/camps/' + year + '/members/' + account + '/seat' : '';
     const read = useSeatRead<{ seat_assignment: Seat | null }>(path, version);
     const seat = read.data?.seat_assignment;
@@ -55,9 +69,19 @@ function MemberSeats({ editing, memberId, name, username, onViewSeat, actionTarg
 
     return (
         <section className="seat-module seat-member" aria-label="训练营座位">
+            {directoryCamp && (
+                <div className="directory-seat-heading">
+                    <b>座位信息</b>
+                    {!editing && location && (
+                        <Link to={location} onClick={onViewSeat}>
+                            查看座位
+                        </Link>
+                    )}
+                </div>
+            )}
             <dl className="member-profile-fields member-seat-grid">
                 <div>
-                    <dt>座位所属年度</dt>
+                    <dt>{directoryCamp ? '所属训练营年度' : '座位所属年度'}</dt>
                     <dd>
                         {years.length > 1 ? (
                             <select
@@ -65,6 +89,7 @@ function MemberSeats({ editing, memberId, name, username, onViewSeat, actionTarg
                                 value={year}
                                 onChange={(event) => {
                                     setPreferred(Number(event.target.value));
+                                    if (directoryCamp) onSelectYear?.(Number(event.target.value));
                                     setNotice('');
                                 }}
                             >
@@ -106,7 +131,7 @@ function MemberSeats({ editing, memberId, name, username, onViewSeat, actionTarg
             )}
             {notice && <p role="status">{notice}</p>}
             <div className="seat-actions">
-                {!editing && location && (
+                {!directoryCamp && !editing && location && (
                     <Link to={location} onClick={onViewSeat}>
                         查看座位
                     </Link>

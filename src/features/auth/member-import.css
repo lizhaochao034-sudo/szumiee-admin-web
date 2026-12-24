@@ -1,249 +1,582 @@
-.member-import-header {
+#member-enrollment {
+    --blue: var(--admin-action-gradient, linear-gradient(110deg, #395ba2, #764a96));
+    --line: #e3e7f0;
+    --ink: #222e49;
+    color: var(--ink);
+    font-size: 14px;
+    min-width: 0;
+}
+#member-enrollment * {
+    box-sizing: border-box;
+}
+#member-enrollment [hidden] {
+    display: none !important;
+}
+#member-enrollment .member-import-header {
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+#member-enrollment button,
+#member-enrollment select {
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+    border-radius: 8px;
+    border: 0;
+    display: inline-flex;
+    gap: 7px;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    height: 36px;
+    padding: 0 15px;
+    background: var(--blue);
+    color: white;
+    font-weight: 500;
+    transition:
+        filter 0.15s,
+        box-shadow 0.15s;
+}
+#member-enrollment button:hover:not(:disabled) {
+    filter: brightness(1.1);
+    box-shadow: 0 3px 9px #364a8226;
+}
+#member-enrollment button.red {
+    background: #b4242d;
+}
+#member-enrollment button[data-act='back'] {
+    background: #fff;
+    color: #222;
+    border: 1px solid #d9d9d9;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.025);
+    height: 36px;
+    padding: 0 16px;
+    gap: 8px;
+    border-radius: 10px;
+    font-weight: 400;
+}
+#member-enrollment button[data-act='back']:hover:not(:disabled) {
+    filter: none;
+    border-color: #a5a6b1;
+    box-shadow: 0 2px 4px #2427410d;
+}
+#member-enrollment button[data-act='back'] svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.7;
+}
+
+#member-enrollment button.delete-action {
+    background: transparent;
+    color: #b4242d;
+    border: none;
+    box-shadow: none;
+}
+#member-enrollment button.delete-action:disabled {
+    background: transparent;
+    color: #958fa5;
+}
+#member-enrollment button.delete-action:hover:not(:disabled) {
+    color: #931922;
+    text-decoration: underline;
+    filter: none;
+    box-shadow: none;
+}
+#member-enrollment button:disabled {
+    background: #efedf5;
+    color: #958fa5;
+    cursor: not-allowed;
+}
+#member-enrollment svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+#member-enrollment button:focus-visible,
+#member-enrollment select:focus-visible {
+    outline: 3px solid #b4bff4;
+    outline-offset: 2px;
+}
+#member-enrollment .actions,
+#member-enrollment .group,
+#member-enrollment .bar,
+#member-enrollment footer,
+#member-enrollment .hint {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+#member-enrollment .group {
+    margin: 0 0 16px;
+    gap: 14px;
+}
+#member-enrollment .seg {
+    display: flex;
+    background: #e9eaf4;
+    padding: 4px;
+    border-radius: 11px;
+    gap: 2px;
+}
+#member-enrollment .seg button {
+    padding: 0 19px;
+}
+#member-enrollment .seg button[aria-pressed='false'] {
+    color: #535d77;
+    background: transparent;
+}
+#member-enrollment select {
+    background: white;
+    color: var(--ink);
+    border: 1px solid #d3d8e5;
+    height: 40px;
+}
+#member-enrollment .sheet {
+    border-radius: 16px;
+    background: white;
+    border: 1px solid var(--line);
+    box-shadow: 0 5px 18px #2e3e6d08;
+    padding: 22px 24px 20px;
+}
+#member-enrollment .bar {
+    margin-bottom: 20px;
+    gap: 16px;
+}
+#member-enrollment h2 {
+    font-size: 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 auto 0 0;
+    font-weight: 600;
+}
+#enroll-total {
+    font-size: 13px;
+    font-weight: 500;
+    background: #eeeffa;
+    color: #535691;
+    padding: 3px 10px;
+    border-radius: 20px;
+}
+#enroll-grid {
+    overflow: auto;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    max-height: max(272px, calc(100vh - 445px));
+    scroll-padding-top: 50px;
+}
+#member-enrollment table {
+    width: 100%;
+    min-width: 820px;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    font-size: 14px;
+    text-align: left;
+}
+#member-enrollment td,
+#member-enrollment th {
+    padding: 0;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--line);
+    background: white;
+}
+#member-enrollment th {
+    padding: 0 12px;
+    height: 47px;
+    color: #495573;
+    background: #f1f3fa;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    font-weight: 600;
+}
+#member-enrollment tr:last-child td {
+    border-bottom: 0;
+}
+#member-enrollment td {
+    height: 58px;
+}
+#member-enrollment :is(td, th):nth-child(-n + 2),
+#member-enrollment :is(td, th):last-child {
+    text-align: center;
+    padding: 0;
+}
+#member-enrollment td:nth-child(2) {
+    color: #6f7890;
+    font-variant-numeric: tabular-nums;
+}
+#member-enrollment td:nth-child(n + 3):not(:last-child) {
+    border-right: 1px solid #edf0f6;
+}
+#member-enrollment td:nth-child(3) {
+    border-left: 1px solid #edf0f6;
+}
+#member-enrollment tr:is(:hover, :focus-within, .chosen) td {
+    background: #f8f9ff;
+}
+#member-enrollment td button {
+    font-size: 13px;
+    height: 29px;
+    padding: 0 13px;
+    border-radius: 6px;
+}
+#member-enrollment input[type='checkbox'] {
+    accent-color: #53589d;
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    vertical-align: middle;
+}
+#member-enrollment td input[type='text'] {
+    display: block;
+    width: calc(100% - 8px);
+    height: 40px;
+    border: 1px solid transparent;
+    background: transparent;
+    padding: 0 7px;
+    margin: 4px;
+    border-radius: 6px;
+    color: var(--ink);
+    font: inherit;
+    outline: none;
+}
+#member-enrollment td input[type='text']:not(:read-only):hover {
+    border-color: #cdd3eb;
+    background: white;
+}
+#member-enrollment td input[type='text']:focus {
+    background: white;
+    border-color: #6665ab;
+    box-shadow: 0 0 0 2px #6258ac17;
+}
+#member-enrollment td input[aria-invalid='true'],
+#member-enrollment [role='combobox'][aria-invalid='true'] {
+    border-color: #b4242d;
+    background: #fff6f6;
+}
+#member-enrollment small {
+    display: block;
+    color: #b4242d;
+    font-size: 12px;
+    padding: 0 9px 5px;
+}
+#member-enrollment footer {
+    padding-top: 20px;
+}
+#member-enrollment #enroll-status {
+    margin-right: auto;
+    color: #64708a;
+    line-height: 1.7;
+}
+#member-enrollment #enroll-status.bad {
+    color: #b4242d;
+}
+#member-enrollment #enroll-status.good {
+    color: #21755e;
+}
+#member-enrollment #enroll-bottom button {
+    height: 40px;
+    min-width: 104px;
+    font-size: 15px;
+}
+#member-enrollment .hint {
+    color: #727c94;
+    font-size: 13px;
+    justify-content: flex-start;
+    gap: 7px;
+    margin: 15px 3px;
+}
+#member-enrollment .hint span {
+    display: flex;
+}
+#member-enrollment dialog {
+    max-width: min(440px, 94vw);
+    border: 0;
+    border-radius: 16px;
+    padding: 24px;
+    color: var(--ink);
+    box-shadow: 0 15px 55px #14214a26;
+}
+#member-enrollment dialog::backdrop {
+    background: #12193260;
+}
+#member-enrollment h3 {
+    margin: 0;
+    font-size: 18px;
+}
+#member-enrollment dialog p {
+    line-height: 1.7;
+    margin: 12px 0 24px;
+    color: #56627c;
+}
+#enroll-notice {
+    position: fixed;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #263354;
+    color: white;
+    padding: 12px 20px;
+    border-radius: 9px;
+    z-index: 1000;
+    max-width: 85vw;
+}
+@media (max-width: 1150px) {
+    #member-enrollment .sheet {
+        padding: 16px;
+    }
+    #member-enrollment .actions {
+        gap: 6px;
+    }
+    #member-enrollment .actions button {
+        padding: 0 10px;
+    }
+}
+@media (max-width: 700px) {
+    #member-enrollment .seg button {
+        padding: 0 9px;
+        font-size: 13px;
+    }
+    #member-enrollment .member-import-header button {
+        margin-left: auto;
+    }
+    #member-enrollment .sheet {
+        padding: 12px;
+    }
+}
+
+/* V6 普通操作、删除取消、重要操作 */
+#member-enrollment button:not(:disabled):is([data-act='add'], [data-act='export'], [data-act='template']) {
+    background: #fff;
+    color: #262626;
+    border: 1px solid #d9d9d9;
+    box-shadow: 0 2px 0 #00000005;
+    font-weight: 400;
+    border-radius: 9px;
+}
+#member-enrollment button:not(:disabled):is([data-act='add'], [data-act='export'], [data-act='template']):hover {
+    color: #7952b3;
+    border-color: #7952b3;
+    filter: none;
+    box-shadow: 0 2px 0 #7952b309;
+}
+#member-enrollment button:is(.red, .delete-action, .destructive):not(:disabled) {
+    background: #fff;
+    color: #b4242d;
+    border: 1px solid transparent;
+    box-shadow: none;
+}
+#member-enrollment button:is(.red, .delete-action, .destructive):not(:disabled):hover {
+    border-color: #b4242d;
+    color: #b4242d;
+    filter: none;
+    text-decoration: none;
+    box-shadow: none;
+}
+#member-enrollment
+    button:is([data-act='import'], [data-act='check'], [data-act='confirm'], [data-act='edit'], [data-act='reset']):not(
+        :disabled
+    ),
+#member-enrollment #enroll-options button:not(.red, .delete-action, .destructive) {
+    background: var(--blue);
+    color: white;
+    border: 0;
+    font-weight: 500;
+}
+#member-enrollment
+    button[data-act]:not(:disabled):is(
+        [data-act='import'],
+        [data-act='check'],
+        [data-act='confirm'],
+        [data-act='edit'],
+        [data-act='reset']
+    ):hover,
+#member-enrollment #enroll-options button:not(.red, .delete-action, .destructive):hover {
+    filter: brightness(0.92);
+    box-shadow: 0 3px 9px #364a8226;
+}
+
+/* 返回导航独立于主操作 */
+#member-enrollment button[data-act='back']:not(:disabled) {
+    background: #fff;
+    color: #222;
+    border: 1px solid #d9d9d9;
+    border-radius: 10px;
+    font-weight: 400;
+    box-shadow: 0 2px 0 #00000005;
+}
+#member-enrollment button[data-act='back']:hover:not(:disabled) {
+    background: #fff;
+    color: #7952b3;
+    border-color: #7952b3;
+    filter: none;
+    box-shadow: 0 2px 0 #7952b309;
+}
+#member-enrollment .seg {
+    background: #fff;
+    border: 1px solid #e6e1f3;
+    border-radius: 12px;
+    padding: 3px;
+    gap: 2px;
+}
+#member-enrollment .seg button[aria-pressed='false'] {
+    background: white;
+    color: #222;
+    font-weight: 400;
+}
+#member-enrollment .seg button[aria-pressed='false']:hover:not(:disabled) {
+    color: #7952b3;
+    filter: none;
+    box-shadow: none;
+}
+#member-enrollment .seg button[aria-pressed='true'] {
+    background: var(--blue);
+    color: white;
+    border-radius: 9px;
+    box-shadow: 0 2px 1px #43316b30;
+    filter: none;
+}
+#member-enrollment .seg button[aria-pressed='true']:hover:not(:disabled) {
+    filter: brightness(0.95);
+}
+#member-enrollment .seg button:disabled {
+    opacity: 0.7;
+}
+
+#member-enrollment .year-picker {
+    position: relative;
+    flex: 0 0 196px;
+    max-width: 100%;
+    z-index: 5;
+}
+#member-enrollment .year-picker:has([role='combobox'][hidden]) {
+    display: none;
+}
+#member-enrollment [role='combobox'] {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    justify-content: space-between;
+    border: 1px solid #d9ddea;
+    background: #fff;
+    color: #27314b;
+    border-radius: 11px;
+    font-weight: 400;
+    line-height: 22px;
+    filter: none;
+    box-shadow: none;
+    outline: none;
+}
+#member-enrollment [role='combobox'][value=''] {
+    color: #65718b;
+}
+#member-enrollment [role='combobox'] svg {
+    color: #68748e;
+    transition: transform 0.16s;
+}
+#member-enrollment [role='combobox']:hover:not(:disabled) {
+    border-color: #9573c7;
+}
+#member-enrollment [role='combobox']:is(:focus-visible, [aria-expanded='true']) {
+    border-color: #7952b3;
+    box-shadow: 0 0 0 3px #7952b315;
+}
+#member-enrollment [role='combobox'][aria-expanded='true'] svg {
+    transform: rotate(180deg);
+    color: #7952b3;
+}
+#member-enrollment [role='combobox'][aria-invalid='true'] {
+    border-color: #b4242d;
+    box-shadow: 0 0 0 3px #b4242d10;
+}
+#member-enrollment [role='combobox']:disabled {
+    background: #f1eff6;
+    color: #626881;
+}
+
+#member-enrollment #enroll-tools button[data-act='drop'] {
+    background: #fff;
+    border: 1px solid #d9d9d9;
+    border-radius: 9px;
+    box-shadow: 0 2px 0 #00000005;
+}
+#member-enrollment #enroll-tools button[data-act='drop']:hover:not(:disabled) {
+    border-color: #b4242d;
+    text-decoration: none;
+}
+
+#member-enrollment .member-import-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 20px;
 }
-.member-import-header h1 {
+#member-enrollment header p {
+    line-height: 19px;
+    margin: 0;
+    font-size: 12px;
+    color: #776d89;
+}
+#member-enrollment header h1 {
     margin: 4px 0;
-    font-size: 24px;
+    font-size: 22px;
+    color: #343449;
 }
-.member-import-header p {
-    margin: 0;
-    color: #626c83;
+#member-enrollment .bar {
+    row-gap: 14px;
 }
-.member-import-card {
-    background: #fff;
-    border: 1px solid #e9e1f3;
-    border-radius: 16px;
+#member-enrollment .sheet {
+    min-width: 0;
 }
-.member-import-steps {
-    display: flex;
-    list-style: none;
-    margin: 0;
-    padding: 22px 25px;
-    border-bottom: 1px solid #e9e1f3;
+#member-enrollment .receipt {
+    margin-top: 16px;
+    max-height: 210px;
+    overflow: auto;
 }
-.member-import-steps li {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: 9px;
-    color: #77668d;
+#member-enrollment .receipt p {
+    overflow-wrap: anywhere;
 }
-.member-import-steps li:not(:last-child)::after {
-    content: '';
-    height: 1px;
-    flex: 1;
-    margin: 0 14px;
-    background: #e9e1f3;
-}
-.member-import-steps span {
-    display: grid;
-    place-items: center;
-    width: 25px;
-    height: 25px;
-    border-radius: 50%;
-    background: #efe9f7;
-}
-.member-import-steps [data-reached='true'] {
-    color: white;
-    background: linear-gradient(110deg, #3856a0, #6a468c);
-}
-.member-import-body,
-.member-import-source {
-    display: grid;
-    gap: 16px;
-}
-.member-import-body {
-    padding: 25px;
-}
-.member-import-source {
-    width: min(100%, 730px);
-    margin: auto;
-}
-.member-import-summary {
-    background: linear-gradient(110deg, #edf0fa, #f3ecf8);
-    border-radius: 10px;
-    margin: 0;
-    padding: 16px;
-}
-.member-import-summary p {
-    margin: 4px 0 0;
-}
-.member-import-upload {
-    display: grid;
-    justify-items: center;
-    gap: 12px;
-    padding: 25px;
-    border-radius: 12px;
-    border: 1px dashed #cdbce7;
-    background: #f9f6fc;
-}
-.member-import-upload :is(h2, p) {
-    margin: 0;
-}
-.member-import-upload h2 {
-    font-size: 16px;
-}
-.member-import-settings {
-    display: grid;
-    gap: 12px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.member-import-settings p {
-    margin: 0;
-    padding: 10px;
-    border: 1px solid #e9e1f3;
-    border-radius: 8px;
-}
-.member-import-table {
-    overflow-x: auto;
-}
-.member-import-table table {
-    width: 100%;
-    border-collapse: collapse;
-}
-.member-import-table :is(th, td) {
-    text-align: left;
-    padding: 12px;
-    border-bottom: 1px solid #eeeaf3;
-}
-.member-import-table th {
-    background: #f9f7fb;
-}
-.member-import-table input {
-    min-width: 88px;
-}
-.member-import-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-.member-import-review {
-    max-height: 40vh;
+#member-enrollment [role='listbox'] {
+    max-height: 180px;
     overflow: auto;
 }
 
-.member-import-upload-icon {
-    display: grid;
-    place-items: center;
-    width: 52px;
-    height: 52px;
-    border-radius: 14px;
-    font-size: 20px;
-    color: #fff;
-    background: linear-gradient(110deg, #3856a0, #6a468c);
-}
-
-.member-import-upload .ant-btn-primary {
-    background: linear-gradient(110deg, #3856a0, #6a468c);
-}
-
-.member-import-upload [role='status'] {
-    overflow-wrap: anywhere;
-    text-align: center;
-}
-
-.member-import-paste {
-    display: grid;
-    gap: 6px;
-}
-
-.member-import-validation {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.member-import-validation .member-import-upload-icon {
-    flex: none;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    font-size: 16px;
-}
-
-.member-import-table td {
-    vertical-align: top;
-}
-
-.member-import-row-status {
-    display: inline-block;
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-size: 12px;
-    background: #f0ecf7;
-    color: #625378;
-}
-
-.member-import-row-status[data-state='ready'] {
-    background: #e8f4ed;
-    color: #206247;
-}
-
-.member-import-row-status[data-state='error'] {
-    background: #fbecef;
-    color: #a62240;
-}
-
-.member-import-field-error {
-    display: block;
-    margin-top: 4px;
-    color: #a62240;
-}
-
-.member-import-skipped {
-    margin-block: 16px;
-}
-
-.member-import-skipped h3 {
-    margin: 0;
-    font-size: 14px;
-}
-
-.member-import-review th {
-    position: sticky;
-    top: 0;
-}
-.member-import-options {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 14px;
-    padding: 16px 24px;
-    border-bottom: 1px solid #eee8f3;
-    background: #fff;
-}
-.member-import-options .ant-select {
-    min-width: 220px;
-}
-.member-import-single {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    max-width: 760px;
-    margin: 24px auto;
-}
-.member-import-single label {
-    display: grid;
-    gap: 6px;
-    color: #655f79;
-    font-size: 13px;
-}
-.member-import-single > button {
-    grid-column: 1 / -1;
-}
-@media (max-width: 640px) {
-    .member-import-options {
-        align-items: stretch;
-        flex-direction: column;
+@media (max-width: 540px) {
+    #member-enrollment footer .actions {
+        padding-right: 44px;
     }
-    .member-import-single {
-        grid-template-columns: 1fr;
+    #member-enrollment .seg {
+        max-width: 100%;
+        flex-wrap: wrap;
     }
-    .member-import-single > button {
-        grid-column: auto;
+}
+
+@media (max-width: 700px) {
+    #member-enrollment .seg button {
+        padding-inline: 8px;
+        font-size: 13px;
+        min-width: 0;
+    }
+    #member-enrollment .bar {
+        align-items: flex-end;
+    }
+    #member-enrollment .actions {
+        max-width: 100%;
+    }
+    #member-enrollment #enroll-tools button {
+        padding-inline: 8px;
+        min-width: 0;
+    }
+    #member-enrollment .hint {
+        flex-wrap: nowrap;
+        padding-right: 46px;
+    }
+}
+@media (max-width: 380px) {
+    #member-enrollment .seg button {
+        font-size: 12px;
+        padding-inline: 5px;
     }
 }

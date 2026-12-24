@@ -2,6 +2,7 @@ import { PersonalPassword } from './AccountDialogs';
 // 编辑当前管理员资料，草稿随后台会话保留。
 import { Alert, Avatar, Button, Card, Input, Modal, Spin, Switch, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { LayoutWidth } from '../../shared/LayoutWidth';
 import { requestAccount } from './accountRequests';
 import { apiFetch } from '../../shared/http/client';
 import { useAdminSession } from './session';
@@ -230,6 +231,10 @@ export function PersonalSettingsPage() {
                     )}
                 </Card>
                 <Card title="界面与账号">
+                    <div className="personal-settings__row">
+                        <div>页面宽度</div>
+                        <LayoutWidth />
+                    </div>
                     <div className="personal-settings__row">
                         <div>界面主题</div>
                         <Tag color="purple">浅色</Tag>

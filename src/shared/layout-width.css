@@ -1,0 +1,58 @@
+.admin-width-modes {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    padding: 3px;
+    background: white;
+    border: 1px solid #e2deec;
+    border-radius: 11px;
+    line-height: 1;
+}
+.admin-width-modes button {
+    cursor: pointer;
+    border: 0;
+    background: white;
+    font: inherit;
+    font-size: 14px;
+    line-height: 22px;
+    color: #34344b;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border-radius: 8px;
+    min-height: 32px;
+    padding: 4px 13px;
+    white-space: nowrap;
+}
+.admin-width-modes button[aria-pressed='true'] {
+    background: linear-gradient(110deg, #395ba2, #764a96);
+    box-shadow: 0 2px 0 #30244622;
+    color: white;
+}
+.admin-width-modes svg {
+    width: 16px;
+    height: 16px;
+}
+
+.admin-width-modes button[aria-pressed='false']:hover {
+    color: #7952b3;
+}
+.admin-width-modes button:focus-visible {
+    outline: 2px solid #7952b3;
+    outline-offset: 2px;
+}
+@media (max-width: 700px) {
+    .admin-width-modes button {
+        font-size: 13px;
+        padding-inline: 8px;
+        gap: 4px;
+    }
+}
+@media (max-width: 380px) {
+    .admin-width-modes svg {
+        display: none;
+    }
+}
