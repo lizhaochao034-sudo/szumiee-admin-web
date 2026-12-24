@@ -15,7 +15,8 @@ from shared_course_create import password_hasher
 def serve(db):
     os.environ['AUTH_ORIGINS'] = sys.argv[1]
     db.execute(SCHEMA)
-    db.execute("UPDATE zg.learning_route_release s SET snapshot=s.snapshot || jsonb_build_object('name',r.name) FROM zg.route r WHERE s.route_id=r.route_id AND NOT s.snapshot ? 'name'")
+    db.execute("UPDATE zg.learning_route_release s SET snapshot=s.snapshot || jsonb_build_object('name',r.name) "
+               "FROM zg.route r WHERE s.route_id=r.route_id AND NOT s.snapshot ? 'name'")
     db.execute("INSERT INTO zg.account_term SELECT 'x'||i,'student',NULL FROM generate_series(1,105) i")
     db.execute("UPDATE zg.account SET personal.training_status='退出培训' WHERE account_id='b'")
     db.execute("INSERT INTO zg.account(account_id,username,name,roles,personal) "

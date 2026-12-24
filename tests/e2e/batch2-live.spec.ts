@@ -31,7 +31,8 @@ def start(db):
         INSERT INTO zg.account VALUES ('m2','inactive-member',ROW('无任期成员',NULL,'甲校','工程','2026','002','培训中','初阶'));
         INSERT INTO zg.account_term(term_id,account_id,kind,ended_at) VALUES ('t','m1','student',NULL);""")
     from pathlib import Path
-    db.execute("CREATE ROLE l NOLOGIN; ALTER TABLE zg.account ADD COLUMN IF NOT EXISTS camp_periods integer[] DEFAULT '{}'")
+    db.execute("CREATE ROLE l NOLOGIN; "
+               "ALTER TABLE zg.account ADD COLUMN IF NOT EXISTS camp_periods integer[] DEFAULT '{}'")
     for migration in ['admin_association_membership','admin_camp_groups']:
         db.execute(Path('migrations/shared/'+migration+'.sql').read_text())
     migrate_auth()

@@ -4,7 +4,7 @@ import { Alert, Modal, Space, Table } from 'antd';
 import { useRef, useState } from 'react';
 const templateUrl = '/course-chapter-template.xlsx';
 import { preflightCourseExcel } from './courseExcelImport';
-import { readCourseWorkbook, type WorkbookChapter } from './courseWorkbook.js';
+import { readCourseWorkbook, type WorkbookChapter } from './courseWorkbook';
 
 type Props = {
     courseName: string;

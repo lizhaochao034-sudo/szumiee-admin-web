@@ -54,7 +54,8 @@ try:
     with f.engine.begin() as db:
         db.exec_driver_sql("ALTER TABLE zg.admin_account ADD COLUMN name text")
         db.exec_driver_sql("UPDATE zg.admin_account SET name = '隔离管理员'")
-        db.exec_driver_sql("""ALTER TABLE zg.account ADD COLUMN personal jsonb, ADD COLUMN camp_periods int[] DEFAULT '{}';
+        db.exec_driver_sql("""ALTER TABLE zg.account ADD COLUMN personal jsonb,
+            ADD COLUMN camp_periods int[] DEFAULT '{}';
         CREATE TABLE zg.admin_association_membership(account_id text primary key,status text);
         CREATE TABLE zg.admin_camp_group(group_id text,leader_account_id text,camp_year int);
         CREATE TABLE zg.admin_camp_group_member(group_id text,account_id text,camp_year int);""")

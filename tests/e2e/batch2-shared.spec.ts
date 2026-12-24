@@ -30,7 +30,8 @@ def start(db):
         CREATE VIEW zg.member_identity AS SELECT account_id,(personal).school AS school,
         (personal).engineer_level AS engineer_level,'部门'::text AS department FROM zg.account;""")
     migrate_auth()
-    db.execute("CREATE ROLE l NOLOGIN; ALTER TABLE zg.account ADD COLUMN IF NOT EXISTS camp_periods integer[] DEFAULT '{}'")
+    db.execute("CREATE ROLE l NOLOGIN; "
+               "ALTER TABLE zg.account ADD COLUMN IF NOT EXISTS camp_periods integer[] DEFAULT '{}'")
     for migration in ['admin_association_membership','admin_camp_groups']:
         db.execute(Path('migrations/shared/'+migration+'.sql').read_text())
     db.execute("GRANT SELECT, INSERT ON zg.admin_association_membership TO member_account_import_writer")
@@ -59,7 +60,8 @@ LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
  IF NEW.role IS DISTINCT FROM OLD.role THEN NEW.role_changed_at := clock_timestamp(); END IF;
  IF NEW.role IS DISTINCT FROM OLD.role OR NEW.disabled_at IS DISTINCT FROM OLD.disabled_at
- OR NEW.password_hash IS DISTINCT FROM OLD.password_hash OR NEW.must_change_password IS DISTINCT FROM OLD.must_change_password THEN
+ OR NEW.password_hash IS DISTINCT FROM OLD.password_hash
+ OR NEW.must_change_password IS DISTINCT FROM OLD.must_change_password THEN
    NEW.role_version := OLD.role_version + 1;
  ELSIF NEW.role_version < OLD.role_version THEN
    RAISE EXCEPTION 'account version cannot decrease';

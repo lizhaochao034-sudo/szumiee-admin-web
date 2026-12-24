@@ -80,7 +80,9 @@ def certification(db):
     db.execute('SELECT role_version,disabled_at,must_change_password FROM zg.admin_account LIMIT 0')
     db.execute('SELECT role_version FROM admin_auth.shared_admin_session LIMIT 0')
     db.execute('SELECT account_id FROM zg.member_identity LIMIT 0')
-    if not db.execute("SELECT has_table_privilege('course_writer','zg.certification_application_material','SELECT')").fetchone()[0]:
+    if not db.execute(
+        "SELECT has_table_privilege('course_writer','zg.certification_application_material','SELECT')"
+    ).fetchone()[0]:
         raise RuntimeError('临时库缺少认定材料读取权限')
     os.environ.update(CERTIFICATION_WRITE_ENABLED='true', CERTIFICATION_MANUAL_AWARD_WRITE_ENABLED='true',
         CERTIFICATION_DATABASE_URL=os.environ['LEARNING_DATABASE_URL'],

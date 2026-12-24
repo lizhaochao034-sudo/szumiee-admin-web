@@ -1,5 +1,18 @@
-// 沿用最终原型的离线工作簿读取器，保留压缩与工作表的安全上限。
+// 离线解析课程和成员工作簿，保留压缩与工作表的安全上限。
 import { crc32 } from '../../shared/crc32';
+
+export type WorkbookChapter = {
+    rowNumber: number;
+    stage: string;
+    course: string;
+    chapterNo: string;
+    chapterName: string;
+    tasks: string[];
+};
+
+type WorkbookRow = { rowNumber: number; fields: string[] };
+type ZipEntry = { method: number; crc: number; packed: number; raw: number; start: number };
+type Relationship = { type: string; external: boolean; target: string | null; base: string };
 
 const LIMIT = Object.freeze({
     file: 10 * 1024 * 1024,
@@ -21,24 +34,24 @@ const REL = [
     'http://schemas.openxmlformats.org/package/2006/relationships',
     'http://purl.oclc.org/ooxml/package/relationships',
 ];
-const fail = (message) => {
+function fail(message: string): never {
     throw new Error('Excel格式错误：' + message);
-};
+}
 
-function decode(bytes) {
+function decode(bytes: Uint8Array) {
     try {
         return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch {
         fail('XML或ZIP文件名不是有效UTF-8。');
     }
 }
-function elements(node, name) {
+function elements(node: Document | Element, name: string) {
     return Array.from(node.getElementsByTagNameNS('*', name));
 }
-function children(node, name) {
+function children(node: Element, name: string) {
     return Array.from(node.children).filter((n) => n.localName === name && n.namespaceURI === node.namespaceURI);
 }
-function xml(bytes, root, namespaces) {
+function xml(bytes: Uint8Array, root: string, namespaces: readonly string[]) {
     const text = decode(bytes);
     if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(text)) fail('不支持包含DTD或实体声明的XML。');
     const doc = new DOMParser().parseFromString(text, 'application/xml');
@@ -46,16 +59,16 @@ function xml(bytes, root, namespaces) {
         elements(doc, 'parsererror').length ||
         !doc.documentElement ||
         doc.documentElement.localName !== root ||
-        !namespaces.includes(doc.documentElement.namespaceURI)
+        !namespaces.includes(doc.documentElement.namespaceURI ?? '')
     )
         fail('XML结构无效：' + root + '。');
     return doc.documentElement;
 }
-function hasControlCharacter(text) {
+function hasControlCharacter(text: string) {
     return Array.from(text).some((character) => character.charCodeAt(0) < 32);
 }
 
-function pathOf(base, target) {
+function pathOf(base: string, target: string | null) {
     if (!target || /[\\?#]/.test(target) || hasControlCharacter(target) || /^[a-z][a-z0-9+.-]*:/i.test(target))
         fail('包含不支持的工作簿关系路径。');
     const parts = target.startsWith('/') ? [] : base.split('/').slice(0, -1);
@@ -68,11 +81,11 @@ function pathOf(base, target) {
     }
     return parts.join('/');
 }
-async function unzip(bytes) {
+async function unzip(bytes: Uint8Array<ArrayBuffer>) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
         size = bytes.length;
-    const u16 = (p) => view.getUint16(p, true),
-        u32 = (p) => view.getUint32(p, true);
+    const u16 = (p: number) => view.getUint16(p, true),
+        u32 = (p: number) => view.getUint32(p, true);
     if (size < 22 || u32(0) !== 0x04034b50) fail('请选择真实的.xlsx文件（不支持CSV、.xls或加密文件）。');
     let end = -1;
     for (let p = size - 22; p >= Math.max(0, size - 65557); p--)
@@ -94,10 +107,10 @@ async function unzip(bytes) {
     )
         fail('不支持分卷或ZIP64文件。');
     if (!count || count > LIMIT.entries || dirOffset + dirSize !== end) fail('ZIP目录异常或条目超过256个。');
-    const entries = new Map();
+    const entries = new Map<string, ZipEntry>();
     let p = dirOffset,
         total = 0;
-    const spans = [];
+    const spans: [number, number][] = [];
     for (let i = 0; i < count; i++) {
         if (p + 46 > end || u32(p) !== 0x02014b50) fail('ZIP目录条目损坏。');
         const flags = u16(p + 8),
@@ -146,7 +159,7 @@ async function unzip(bytes) {
     spans.sort((a, b) => a[0] - b[0]);
     for (let i = 1; i < spans.length; i++) if (spans[i][0] < spans[i - 1][1]) fail('ZIP条目重叠。');
     let actual = 0;
-    return async (name) => {
+    return async (name: string) => {
         const e = entries.get(name);
         if (!e) fail('缺少工作簿组件：' + name + '。');
         const input = bytes.subarray(e.start, e.start + e.packed);
@@ -176,7 +189,7 @@ async function unzip(bytes) {
                     chunks.push(value);
                 }
             } catch (error) {
-                if (error.message && error.message.startsWith('Excel格式错误：')) throw error;
+                if (error instanceof Error && error.message.startsWith('Excel格式错误：')) throw error;
                 fail('DEFLATE压缩内容损坏。');
             }
             output = new Uint8Array(length);
@@ -192,8 +205,8 @@ async function unzip(bytes) {
         return output;
     };
 }
-function relationships(root, base) {
-    const map = new Map();
+function relationships(root: Element, base: string) {
+    const map = new Map<string, Relationship>();
     for (const r of children(root, 'Relationship')) {
         const id = r.getAttribute('Id'),
             type = r.getAttribute('Type') || '',
@@ -208,28 +221,31 @@ function relationships(root, base) {
     }
     return map;
 }
-const relationIs = (relation, type) =>
-    relation &&
+const relationIs = (relation: Relationship, type: string) =>
     [
         'http://schemas.openxmlformats.org/officeDocument/2006/relationships/',
         'http://purl.oclc.org/ooxml/officeDocument/relationships/',
     ].some((prefix) => relation.type === prefix + type);
-function relatedPath(r) {
+function relatedPath(r: Relationship) {
     if (r.external) fail('不支持外部工作簿关系。');
     return pathOf(r.base, r.target);
 }
-function richText(node) {
+function richText(node: Element) {
     return elements(node, 't')
         .filter((n) => n.namespaceURI === node.namespaceURI && !n.closest('rPh'))
         .map((n) => n.textContent || '')
         .join('');
 }
-function checkedText(value, where) {
+function checkedText(value: string, where: string) {
     if (value.length > LIMIT.text) fail(where + '超过32767字符。');
     return value;
 }
 // 读取单工作表并按表头返回单元格，供课程和成员导入共用安全边界。
-export async function readWorkbookRows(file, expectedHeaders = HEADERS) {
+// @param expectedHeaders 按调用方要求的顺序提取列，缺失或重复时报错。
+export async function readWorkbookRows(
+    file: File,
+    expectedHeaders: readonly string[] = HEADERS,
+): Promise<WorkbookRow[]> {
     try {
         if (!file || typeof file.arrayBuffer !== 'function' || !Number.isFinite(file.size))
             fail('请传入File或Blob对象。');
@@ -264,11 +280,11 @@ export async function readWorkbookRows(file, expectedHeaders = HEADERS) {
         const id =
             sheets[0].getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') ||
             sheets[0].getAttributeNS('http://purl.oclc.org/ooxml/officeDocument/relationships', 'id');
-        const sheetRel = rels.get(id);
-        if (!relationIs(sheetRel, 'worksheet')) fail('唯一工作表不是可导入的数据工作表。');
+        const sheetRel = id ? rels.get(id) : undefined;
+        if (!sheetRel || !relationIs(sheetRel, 'worksheet')) fail('唯一工作表不是可导入的数据工作表。');
         const stringRels = Array.from(rels.values()).filter((r) => relationIs(r, 'sharedStrings'));
         if (stringRels.length > 1) fail('共享字符串组件重复。');
-        let strings = [];
+        let strings: string[] = [];
         if (stringRels.length) {
             const sst = xml(await get(relatedPath(stringRels[0])), 'sst', MAIN);
             const items = children(sst, 'si');
@@ -282,16 +298,16 @@ export async function readWorkbookRows(file, expectedHeaders = HEADERS) {
         if (data.length !== 1) fail('缺少唯一的sheetData。');
         const xmlRows = children(data[0], 'row');
         if (xmlRows.length > LIMIT.rows + 1) fail('工作表超过5000条数据行（含空白行计数）。');
-        let header = null,
+        let header: number[] | null = null,
             cellCount = 0,
             previousRow = 0;
-        const result = [];
+        const result: WorkbookRow[] = [];
         for (const row of xmlRows) {
             const rowNumber = Number(row.getAttribute('r'));
             if (!Number.isInteger(rowNumber) || rowNumber < 1 || rowNumber <= previousRow || rowNumber > 1048576)
                 fail('行号缺失、重复或顺序无效。');
             previousRow = rowNumber;
-            const values = new Map();
+            const values = new Map<number, string>();
             let previousColumn = -1;
             for (const cell of children(row, 'c')) {
                 if (++cellCount > LIMIT.cells) fail('工作表超过30000个单元格。');
@@ -344,7 +360,7 @@ export async function readWorkbookRows(file, expectedHeaders = HEADERS) {
 }
 
 // 读取工作簿并返回含 Excel 行号的原始章节行。
-export async function readCourseWorkbook(file) {
+export async function readCourseWorkbook(file: File): Promise<WorkbookChapter[]> {
     const rows = await readWorkbookRows(file);
     return rows.map(({ rowNumber, fields }) => {
         const tasks = fields[4]
