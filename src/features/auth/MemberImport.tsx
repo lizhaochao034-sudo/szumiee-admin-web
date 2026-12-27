@@ -1,4 +1,7 @@
 // 统一编辑成员名单，预览通过后才允许使用同一幂等键确认开户。
+import { Button, Checkbox } from 'antd';
+import { AdminModal } from '../../shared/AdminModal';
+import { usePageLeave } from '../../shared/usePageLeave';
 import { useEffect, useRef, useState } from 'react';
 import {
     ArrowLeftOutlined,
@@ -44,7 +47,7 @@ function describeIssue(issue: RowIssue) {
 const fields = ['name', 'student_number', 'school', 'grade', 'major'];
 type Row = { id: number; cells: string[] };
 type Problem = Record<string, string>;
-type Ask = { title: string; message: string; actions: [string, () => void][] };
+type Ask = { fromFile?: boolean; title: string; message: string; actions: [string, () => void][] };
 type Props = { initialScope: MemberScope; close: () => void; refresh: () => void };
 function filled(row: Row) {
     return row.cells.some((v) => v.trim());
@@ -105,8 +108,9 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
     const [busy, setBusy] = useState(false);
     const [unknown, setUnknown] = useState(false);
     const [ask, setAsk] = useState<Ask>();
-    const dialog = useRef<HTMLDialogElement>(null);
+
     const file = useRef<HTMLInputElement>(null);
+    const importButton = useRef<HTMLButtonElement>(null);
     const lock = useRef(false);
     const active = rows.filter(filled);
     const frozen = !!review || !!receipt;
@@ -128,10 +132,24 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
             });
         return () => controller.abort();
     }, [camp, retry]);
-    useEffect(() => {
-        if (ask) dialog.current?.showModal();
-        else dialog.current?.close();
-    }, [ask]);
+    usePageLeave(!receipt && active.length > 0, busy);
+    // 保留其他行和未修改字段的服务端错误，行序改变后按稳定标识重新核对重复账号。
+    function retainIssues(next: Row[], changed?: string) {
+        if (!Object.keys(issues).length) return;
+        const current = validate(next);
+        const remaining: Problem = {};
+        for (const row of next) {
+            if (!filled(row)) continue;
+            fields.forEach((_, index) => {
+                const key = row.id + '-' + index;
+                if (key === changed || issues[key]?.endsWith('行重复')) {
+                    if (current[key]) remaining[key] = current[key];
+                } else if (issues[key]) remaining[key] = issues[key];
+            });
+        }
+        setIssues(remaining);
+        setNotice(Object.keys(remaining).length ? '请修改标红内容' : '');
+    }
     function clear() {
         setReview(undefined);
         setIssues({});
@@ -148,13 +166,18 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
         else close();
     }
     function focus(key: string) {
-        requestAnimationFrame(() => document.getElementById('entry-' + key)?.focus());
+        requestAnimationFrame(() => {
+            const field = document.getElementById('entry-' + key);
+            field?.focus({ preventScroll: true });
+            field?.scrollIntoView({ block: 'center', inline: 'nearest' });
+        });
     }
     function remove(ids: number[]) {
         const drop = () => {
             const next = rows.filter((row) => !ids.includes(row.id));
             setRows(next.length ? next : [blank(serial.current++)]);
-            clear();
+            setPicked([]);
+            retainIssues(next);
         };
         if (ids.length > 1 || active.some((row) => ids.includes(row.id)))
             setAsk({
@@ -166,7 +189,9 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
     }
     function applyIssues(errors: Problem) {
         setIssues(errors);
-        const first = Object.keys(errors)[0];
+        const first =
+            rows.flatMap(({ id }) => fields.map((_, column) => id + '-' + column)).find((key) => !!errors[key]) ??
+            Object.keys(errors)[0];
         if (first) {
             const count = new Set(Object.keys(errors).map((key) => key.split('-')[0])).size;
             setNotice(count + ' 行有误，请修改标红内容');
@@ -199,6 +224,7 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
             if (active.length)
                 setAsk({
                     title: '导入成员名单',
+                    fromFile: true,
                     message:
                         '当前已有 ' + active.length + ' 人，新文件包含 ' + incoming.length + ' 人。请选择导入方式。',
                     actions: [
@@ -390,7 +416,6 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                                             setToast('每批最多 100 行，请分批处理');
                                             return;
                                         }
-                                        clear();
                                         const id = serial.current++;
                                         setRows([...rows, blank(id)]);
                                         focus(id + '-0');
@@ -424,7 +449,12 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                         </button>
                         {!frozen && (
                             <>
-                                <button data-act="import" disabled={busy} onClick={() => file.current?.click()}>
+                                <button
+                                    ref={importButton}
+                                    data-act="import"
+                                    disabled={busy}
+                                    onClick={() => file.current?.click()}
+                                >
                                     <UploadOutlined />
                                     导入
                                 </button>
@@ -458,15 +488,11 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                             <tr>
                                 <th>
                                     {!frozen && (
-                                        <input
+                                        <Checkbox
                                             aria-label="全选"
-                                            type="checkbox"
-                                            disabled={busy}
                                             checked={picked.length === rows.length}
-                                            ref={(el) => {
-                                                if (el)
-                                                    el.indeterminate = !!picked.length && picked.length < rows.length;
-                                            }}
+                                            indeterminate={!!picked.length && picked.length < rows.length}
+                                            disabled={busy}
                                             onChange={(e) =>
                                                 setPicked(e.target.checked ? rows.map((row) => row.id) : [])
                                             }
@@ -483,11 +509,10 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                                 <tr key={id} className={picked.includes(id) ? 'chosen' : ''}>
                                     <td>
                                         {!frozen && (
-                                            <input
+                                            <Checkbox
                                                 aria-label={'选择第' + (i + 1) + '行'}
                                                 disabled={busy}
                                                 tabIndex={-1}
-                                                type="checkbox"
                                                 checked={picked.includes(id)}
                                                 onChange={(e) =>
                                                     setPicked(
@@ -511,26 +536,24 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                                                     value={cell}
                                                     readOnly={busy || frozen}
                                                     aria-invalid={!!issues[key]}
+                                                    aria-describedby={issues[key] ? 'issue-' + key : undefined}
                                                     aria-label={'第' + (i + 1) + '行' + MEMBER_HEADERS[j]}
                                                     onChange={(e) => {
                                                         const value = e.target.value;
-                                                        setRows(
-                                                            rows.map((row) =>
-                                                                row.id === id
-                                                                    ? {
-                                                                          id,
-                                                                          cells: cells.map((v, k) =>
-                                                                              k === j ? value : v,
-                                                                          ),
-                                                                      }
-                                                                    : row,
-                                                            ),
+                                                        const next = rows.map((row) =>
+                                                            row.id === id
+                                                                ? {
+                                                                      id,
+                                                                      cells: cells.map((v, k) => (k === j ? value : v)),
+                                                                  }
+                                                                : row,
                                                         );
-                                                        setIssues({});
-                                                        setNotice('');
+                                                        setRows(next);
+                                                        retainIssues(next, key);
+                                                        if (!Object.keys(issues).length) setNotice('');
                                                     }}
                                                 />
-                                                {issues[key] && <small>{issues[key]}</small>}
+                                                {issues[key] && <small id={'issue-' + key}>{issues[key]}</small>}
                                             </td>
                                         );
                                     })}
@@ -615,27 +638,43 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                     {toast}
                 </div>
             )}
-            <dialog ref={dialog} aria-labelledby="enroll-topic" onCancel={() => setAsk(undefined)}>
-                <h3 id="enroll-topic">{ask?.title}</h3>
-                <p>{ask?.message}</p>
-                <div className="actions" id="enroll-options">
-                    <button className="red" onClick={() => setAsk(undefined)}>
-                        取消
-                    </button>
-                    {ask?.actions.map(([label, run]) => (
-                        <button
-                            key={label}
-                            className={label === '确认删除' ? 'destructive' : undefined}
-                            onClick={() => {
-                                setAsk(undefined);
-                                run();
-                            }}
-                        >
-                            {label}
-                        </button>
-                    ))}
-                </div>
-            </dialog>
+            {ask && (
+                <AdminModal
+                    open
+                    title={ask.title}
+                    returnFocus={ask.fromFile ? importButton : undefined}
+                    width={420}
+                    mask={{ closable: false }}
+                    onCancel={() => setAsk(undefined)}
+                    footer={
+                        <>
+                            <Button autoFocus autoInsertSpace={false} onClick={() => setAsk(undefined)}>
+                                取消
+                            </Button>
+                            {ask.actions.map(([label, run]) => {
+                                const danger = label !== '追加';
+                                return (
+                                    <Button
+                                        key={label}
+                                        autoInsertSpace={false}
+                                        danger={danger}
+                                        className={danger ? 'destructive' : undefined}
+                                        type={danger ? 'default' : 'primary'}
+                                        onClick={() => {
+                                            setAsk(undefined);
+                                            run();
+                                        }}
+                                    >
+                                        {label}
+                                    </Button>
+                                );
+                            })}
+                        </>
+                    }
+                >
+                    {ask.message}
+                </AdminModal>
+            )}
         </section>
     );
 }

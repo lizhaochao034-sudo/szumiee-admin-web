@@ -40,15 +40,16 @@ test('课程模板预检拒绝 CRC 不符，重选原件可预览，取消导入
         if (request.method() !== 'GET') writes.push(request.method() + ' ' + new URL(request.url()).pathname);
     });
     await openCourseResources(page);
-    await page.getByRole('button', { name: 'Excel单课导入', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Excel单课导入' });
-    const input = dialog.getByLabel('选择单课 Excel');
-    const replace = dialog.getByRole('button', { name: '替换当前课程章节' });
+    await page.getByRole('button', { name: 'Excel 单课导入', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Excel 单课导入' });
+    const input = dialog.getByLabel('选择 Excel 文件');
+    const preview = dialog.getByRole('button', { name: '预检文件' });
+    const next = dialog.getByRole('button', { name: '下一步' });
 
-    await expect(replace).toBeDisabled();
+    await expect(preview).toBeDisabled();
     const waiting = page.waitForEvent('download');
 
-    await dialog.getByRole('link', { name: '下载 Excel 模板' }).click();
+    await dialog.getByRole('link', { name: '下载模板' }).click();
     const saved = await waiting;
     const name = saved.suggestedFilename();
     const buffer = await readFile(await saved.path());
@@ -57,16 +58,29 @@ test('课程模板预检拒绝 CRC 不符，重选原件可预览，取消导入
 
     expect(name).toBe('单课章节导入模板.xlsx');
     await input.setInputFiles({ name, buffer, mimeType });
+    await preview.click();
     await expect(example).toBeVisible();
-    await expect(replace).toBeEnabled();
+    await expect(next).toBeEnabled();
     await input.setInputFiles({ name, buffer: changeExpectedCrc(buffer), mimeType });
+    await preview.click();
     await expect(dialog.getByText(/CRC32校验失败/)).toBeVisible();
     await expect(example).toHaveCount(0);
-    await expect(replace).toBeDisabled();
-    await input.setInputFiles({ name, buffer, mimeType });
-    await expect(example).toBeVisible();
-    await expect(replace).toBeEnabled();
+    await expect(next).toBeDisabled();
+    await expect(dialog.getByRole('alert')).toContainText('CRC32校验失败');
+    await dialog.getByRole('button', { name: '重新选择', exact: true }).click();
+    await expect(preview).toBeDisabled();
     await expect(dialog.getByText(/CRC32校验失败/)).toHaveCount(0);
+    await input.setInputFiles({ name, buffer, mimeType });
+    await preview.click();
+    await expect(example).toBeVisible();
+    await expect(next).toBeEnabled();
+    await expect(dialog.getByText(/CRC32校验失败/)).toHaveCount(0);
+    await next.click();
+    await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '重新选择', exact: true }).click();
+    await expect(preview).toBeDisabled();
+    await expect(dialog.getByText(name, { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('点击选择或拖放文件')).toBeVisible();
     await dialog.getByRole('button', { name: '取消导入' }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByLabel('课程名称', { exact: true })).toHaveValue('未保存课程名');

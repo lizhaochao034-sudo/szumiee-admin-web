@@ -50,28 +50,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.member-column-filter {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-}
-
-.member-column-filter .anticon {
-    font-size: 11px;
-}
-
-.member-column-filter:hover,
-.member-column-filter[aria-pressed='true'] {
-    color: #704794;
-}
-
 .member-role-tags {
     display: flex;
     flex-wrap: wrap;
@@ -143,7 +121,6 @@
 .member-list-controls .ant-btn-primary,
 .roster-batch .ant-btn-primary,
 .roster-filter .ant-btn-primary,
-.member-grid .ant-checkbox-checked .ant-checkbox-inner,
 .member-pagination button[aria-current] {
     background: linear-gradient(110deg, #395ba2, #764a96) !important;
     color: white !important;
@@ -232,15 +209,6 @@
     display: block;
     color: #766d88;
     font-size: 11px;
-}
-.member-grid .member-column-filter {
-    position: relative;
-}
-.member-grid .member-column-filter .anticon {
-    position: absolute;
-    left: calc(100% + 5px);
-    top: 50%;
-    transform: translateY(-50%);
 }
 .member-role-tags {
     gap: 3px;
@@ -404,10 +372,6 @@
 .roster-options label:has(:checked) {
     color: #574387;
     background: #f3f0fc;
-}
-.roster-options .ant-checkbox-checked .ant-checkbox-inner {
-    background: linear-gradient(110deg, #395ba2, #764a96);
-    border: 0;
 }
 .filter-actions {
     display: flex;

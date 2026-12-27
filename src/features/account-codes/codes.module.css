@@ -1,0 +1,330 @@
+.page,
+.card,
+.grid,
+.form,
+.grid label,
+.form label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    min-width: 0;
+}
+.page {
+    color: #292642;
+    overflow-wrap: anywhere;
+}
+.page h1,
+.page h2,
+.note {
+    margin: 0;
+}
+.page h1 {
+    font-size: 22px;
+    line-height: 32px;
+}
+.page h2 {
+    font-size: 16px;
+}
+.page h2 :global(.ant-tag) {
+    background: #f0ebfa;
+    color: #68469a;
+    border: none;
+    margin-inline-start: 6px;
+    font-weight: 400;
+}
+.bar,
+.tools,
+.headingTools > nav {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.bar {
+    justify-content: space-between;
+}
+.headingTools > nav,
+.card,
+.catalog {
+    background: white;
+    border: 1px solid #e8e1f0;
+    border-radius: 12px;
+    min-width: 0;
+}
+.headingTools > nav {
+    padding: 3px;
+    gap: 12px;
+}
+.headingTools > button,
+.headingTools > nav button {
+    height: 40px;
+    font-size: 14px;
+}
+.headingTools > button {
+    font-weight: 600;
+}
+.headingTools > nav button {
+    padding-inline: 13px;
+}
+.headingTools > nav button[aria-pressed='true'] {
+    color: white;
+    font-weight: 600;
+    background: var(--admin-action-gradient);
+}
+.headingTools > nav button:not([aria-pressed='true']) {
+    color: var(--admin-neutral-text);
+}
+.headingTools > nav button:not([aria-pressed='true']):is(:hover, :focus-visible) {
+    color: var(--admin-button-hover);
+}
+.card {
+    padding: 16px 20px 10px;
+    gap: 12px;
+}
+.catalog {
+    scroll-margin-block-start: 12px;
+}
+.catalog > .bar {
+    padding: 17px 20px;
+}
+.catalog > .bar .tools b {
+    font-size: 18px;
+    color: #654397;
+}
+.catalog > footer.bar {
+    padding: 14px 72px 14px 20px;
+}
+.catalog :global(.ant-input-affix-wrapper) {
+    width: min(270px, 100%);
+}
+.catalog :global(.ant-table) tr > :is(th, td):nth-child(2) {
+    text-align: left;
+}
+.catalog :global(.ant-table) tr > :is(th, td):last-child {
+    white-space: nowrap;
+    padding-right: 58px;
+}
+.page .catalog :global(.ant-table-tbody) tr:global(.ant-table-row) > td {
+    height: 56px;
+    padding-block: 9px;
+    overflow-wrap: anywhere;
+    border-color: #eee9f6;
+}
+.catalog :global(.ant-table-row) td:first-child {
+    color: #77738c;
+}
+.catalog :global(.ant-table-row) td b {
+    font-weight: 600;
+}
+.page .catalog :global(.ant-table-tbody) button:global(.ant-btn-link) {
+    height: 32px;
+    font-size: 14px;
+    padding: 0 6px;
+    font-weight: 400;
+}
+.code {
+    font:
+        600 14px ui-monospace,
+        Consolas,
+        monospace;
+    letter-spacing: 1px;
+    color: #65439d;
+    background: #f2edfc;
+    border-radius: 6px;
+    padding: 3px 7px;
+}
+.grid,
+.form {
+    align-items: start;
+    gap: 18px;
+}
+.grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 20px;
+}
+.grid label,
+.form label {
+    gap: 7px;
+    color: #36324e;
+    line-height: 22px;
+    font-weight: 500;
+}
+.grid label :global(.ant-select),
+.form label input,
+.grid label input {
+    font-weight: 400;
+}
+.note,
+.grid small,
+.form small {
+    font-size: 13px;
+    color: #65718b;
+    font-weight: 400;
+    line-height: 20px;
+}
+.grid [role='alert'],
+.form [role='alert'] {
+    color: var(--admin-danger);
+}
+.info {
+    padding: 14px;
+    background: #f8f6fc;
+    border-radius: 10px;
+}
+.formula {
+    overflow-wrap: anywhere;
+    text-align: center;
+    color: #626982;
+}
+.formula :global(.admin-rule) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 36px;
+}
+.formula :global(.admin-rule) > div {
+    border: 1px solid #ede7fa;
+    background: linear-gradient(120deg, #f6f8fe, #faf7fc);
+    gap: 3px;
+    padding: 10px 6px;
+    grid-template-rows: auto auto 1fr;
+    min-height: 98px;
+}
+.formula :global(.admin-rule) > div > span {
+    color: #555374;
+    line-height: 22px;
+}
+.formula :global(.admin-rule) :global(.anticon) {
+    color: #7952b3;
+    margin-inline-end: 2px;
+}
+.formula :global(.admin-rule) strong,
+.formula :global(.ant-typography) {
+    font-family: ui-monospace, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+}
+.formula :global(.admin-rule) strong {
+    color: #574494;
+    line-height: 28px;
+    font-size: 23px;
+}
+.formula :global(.admin-rule) small {
+    font-size: 13px;
+    line-height: 20px;
+    color: #65718a;
+}
+.formula :global(.admin-rule) > div + div::before {
+    width: 36px;
+    left: -37px;
+    font-size: 23px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #a696c1;
+    line-height: 1;
+}
+.formula :global(.ant-typography) {
+    color: #33334e;
+    display: inline-block;
+    margin: 9px 0 14px 6px;
+    font-size: 19px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.formula :global(.ant-btn-link) {
+    font-size: 14px;
+}
+.grid + .formula {
+    border-top: 1px solid #eee9f6;
+    padding-top: 18px;
+}
+.grid + .formula :global(.admin-rule) {
+    gap: 18px;
+}
+.grid + .formula :global(.admin-rule) > div + div::before {
+    left: -19px;
+    width: 18px;
+    font-size: 16px;
+}
+@media (max-width: 900px) {
+    .catalog :global(.ant-table) tr > :is(th, td):last-child {
+        padding-right: 14px;
+    }
+}
+@media (max-width: 740px) {
+    .card,
+    .catalog > .bar,
+    .catalog > footer.bar {
+        padding: 12px;
+    }
+    .catalog :global(.ant-input-affix-wrapper) {
+        width: 100%;
+    }
+    .formula :global(.admin-rule),
+    .grid + .formula :global(.admin-rule) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .formula :global(.admin-rule) > div + div::before {
+        display: none;
+    }
+    .grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+    .headingTools {
+        margin-left: auto;
+        gap: 6px;
+    }
+    .headingTools > nav button {
+        padding-inline: 7px;
+    }
+}
+
+.page .catalog :global(.ant-table) thead tr th {
+    font-weight: 600;
+    color: #585573;
+    background: #f8f7fb;
+}
+.page .catalog :global(.ant-table) thead tr th::before {
+    display: none;
+}
+/* 空态已有上下间距，表格占位行无需重复预留。 */
+.page .catalog :global(.ant-table-placeholder) :global(.ant-table-expanded-row-fixed):has(:global(.ant-empty)) {
+    padding: 0;
+}
+.page .catalog :global(.ant-table-placeholder) [role='status'] {
+    color: #596781;
+    padding: 16px;
+}
+.page .catalog :global(.ant-input-prefix) {
+    margin-inline-end: 7px;
+    color: #7385a5;
+}
+.card h2 :global(.ant-tag) {
+    font-size: 13px;
+    line-height: 22px;
+    vertical-align: 1px;
+    padding-inline: 9px;
+}
+@media (max-width: 600px) {
+    .headingTools > nav {
+        gap: 3px;
+    }
+}
+
+.page .catalog :global(.ant-table) tr > :is(th, td):nth-child(2) {
+    padding-left: 8px;
+}
+.page .catalog :global(.ant-table) tr > :is(th, td):last-child {
+    padding-right: 58px;
+}
+.page .catalog :global(.ant-table) tr > :is(th, td) {
+    font-size: 14px;
+}
+.page .catalog :global(.ant-table) tr > th {
+    height: 46px;
+}
+@media (max-width: 900px) {
+    .page .catalog :global(.ant-table) tr > :is(th, td):last-child {
+        padding-right: 14px;
+    }
+}

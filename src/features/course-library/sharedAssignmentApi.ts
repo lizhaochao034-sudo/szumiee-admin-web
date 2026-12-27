@@ -7,7 +7,7 @@
  */
 
 import { sameFetch } from '../../shared/http/client';
-import { downloadAttachment } from '../../shared/http/fileContent';
+import { downloadAttachment, readFileContent } from '../../shared/http/fileContent';
 
 /** 大作业附件元数据；download_url 由服务端返回，渲染前仍需校验是否同源。 */
 export type AssignmentFile = { file_id: string; original_name: string; size_bytes: number; download_url: string };
@@ -27,7 +27,13 @@ export type Assignment = {
 export type AssignmentList = { items: Assignment[]; can_write: boolean; submission_open_ids?: string[] | null };
 
 /** 保存作业的表单内容；requirement 留空表示沿用已存的要求 PDF，removedIds 只在更新时使用。 */
-type SaveInput = { name: string; description: string; requirement?: File; attachments: File[]; removedIds: string[] };
+export type SaveInput = {
+    name: string;
+    description: string;
+    requirement?: File;
+    attachments: File[];
+    removedIds: string[];
+};
 
 /** 上传限制：单文件 10 MiB，配套资料最多 5 份，选择文件与保存前的提示共用这一组值。 */
 export const assignmentFileLimits = { bytes: 10 * 1024 * 1024, attachments: 5 } as const;
@@ -116,7 +122,9 @@ async function fail(response: Response, action: 'read' | 'write') {
 // @throws 请求失败、响应列表结构不合法或作业归属不符时抛出错误。
 export async function readAssignments(courseId: string, signal: AbortSignal): Promise<AssignmentList> {
     // 每次进入课程都重新读取，避免使用已失效的写权限与附件版本号。
-    const response = await sameFetch(assignmentPath(courseId), { signal });
+    const response = await sameFetch(assignmentPath(courseId), { signal }).catch(() => {
+        throw new Error('课程大作业加载失败，请重试。');
+    });
 
     if (!response.ok) await fail(response, 'read');
     const data = (await response.json().catch(() => null)) as AssignmentList | null;
@@ -127,7 +135,7 @@ export async function readAssignments(courseId: string, signal: AbortSignal): Pr
         typeof data['can_write'] !== 'boolean' ||
         data['items'].some((item) => item?.['course_id'] !== courseId)
     ) {
-        throw new Error('课程大作业响应格式错误。');
+        throw new Error('课程大作业加载失败，响应格式错误。');
     }
 
     return data;
@@ -199,7 +207,8 @@ function matchesFiles(saved: Assignment, input: SaveInput, current?: Assignment)
     return true;
 }
 
-function matchesSave(saved: Assignment | null, courseId: string, input: SaveInput, current?: Assignment) {
+// 核对作业回执与本次修改，缺少文件或身份不符时拒绝确认。
+export function matchesSave(saved: Assignment | null, courseId: string, input: SaveInput, current?: Assignment) {
     return (
         saved?.['course_id'] === courseId &&
         typeof saved['assignment_id'] === 'string' &&
@@ -224,7 +233,7 @@ function unconfirmedSave() {
 // @param current 编辑时的原作业及并发版本，创建时省略。
 // @returns 写入状态、作业版本及文件清单均与提交一致时完成。
 // @throws 结果未知时用状态 0 锁定提交，关闭后回读核对。
-export async function saveAssignment(courseId: string, input: SaveInput, current?: Assignment): Promise<void> {
+export async function saveAssignment(courseId: string, input: SaveInput, current?: Assignment): Promise<Assignment> {
     const body = new FormData();
 
     body.set('name', input['name']);
@@ -251,10 +260,11 @@ export async function saveAssignment(courseId: string, input: SaveInput, current
 
     const saved: Assignment | null = await response.json().catch(() => null);
 
-    if (!matchesSave(saved, courseId, input, current)) throw unconfirmedSave();
+    if (!saved || !matchesSave(saved, courseId, input, current)) throw unconfirmedSave();
+    return saved;
 }
 
-/** 核对当前课程、作业版本与回执，避免错课或网络中断后显示已开放。 */
+// 提交开放请求后核对课程、作业及回读结果，避免错课或网络中断后显示已开放。
 export async function openSubmissions(courseId: string, item: Assignment): Promise<void> {
     if (item.course_id !== courseId || !item.requirement_pdf) throw new Error('请重新读取作业和要求文件');
     const url = assignmentPath(courseId) + '/' + encodeURIComponent(item.assignment_id) + '/open-submissions';
@@ -270,4 +280,16 @@ export async function openSubmissions(courseId: string, item: Assignment): Promi
     }
     const current = await readAssignments(courseId, new AbortController().signal);
     if (!current.submission_open_ids?.includes(item.assignment_id)) throw new Error('尚未确认开放结果');
+}
+
+// 沿用作业需要新上传的文件本体。只读取通过所属作业、路径、名称及字节数校验的附件。
+export async function readAssignmentCopy(item: Assignment, file: AssignmentFile, signal: AbortSignal) {
+    const path = assignmentPath(item.course_id) + '/' + encodeURIComponent(item.assignment_id);
+    if (!isFileRef(file, path) || file.size_bytes > assignmentFileLimits.bytes)
+        throw Error('来源作业文件不完整，未沿用。');
+    const blob = await readFileContent(() => sameFetch(file.download_url, { signal }), {
+        filename: file.original_name,
+        size_bytes: file.size_bytes,
+    });
+    return new File([blob], file.original_name, { type: blob.type });
 }

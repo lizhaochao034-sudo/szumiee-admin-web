@@ -1,0 +1,318 @@
+/* 适用成员和底栏随正文滚动，横向滚动只在名单内部。 */
+.lr-members-page {
+    padding-top: 4px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 18px;
+    color: #30334d;
+}
+.rm-top,
+.rm-source,
+.rm-toolbar,
+.rm-switch,
+.rm-paging,
+.rm-footer,
+.rm-footer > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+.rm-top,
+.rm-source,
+.rm-footer {
+    justify-content: space-between;
+}
+.rm-top h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 650;
+}
+.rm-top button.ant-btn,
+.rm-footer button.ant-btn {
+    height: 40px;
+    padding-inline: 18px;
+}
+.rm-source {
+    padding-bottom: 4px;
+    color: #737b96;
+}
+.rm-source strong {
+    font-size: 16px;
+    color: #27314b;
+    margin-inline: 6px;
+    overflow-wrap: anywhere;
+}
+.rm-badge {
+    background: #f1ebfa;
+    color: #745399;
+    font-size: 12px;
+    border-radius: 5px;
+    display: inline-block;
+    padding: 4px 7px;
+    line-height: 16px;
+    margin: 2px;
+}
+.rm-switch {
+    gap: 3px;
+    background: #fff;
+    border: 1px solid #e8e0f0;
+    padding: 3px;
+    border-radius: 10px;
+}
+.rm-switch button.ant-btn {
+    border: none;
+    border-radius: 7px;
+    box-shadow: none;
+    height: 32px;
+    padding: 0 10px;
+    font-weight: 400;
+}
+.rm-switch button[aria-pressed='true'] {
+    background: var(--admin-action-gradient);
+    font-weight: 600;
+}
+.rm-switch.rm-origin button.ant-btn {
+    padding-inline: 17px;
+    height: 36px;
+    font-weight: 400;
+}
+.rm-card,
+.rm-footer {
+    min-width: 0;
+    border: 1px solid #e9e2f3;
+    border-radius: 13px;
+    background: white;
+    overflow: clip;
+}
+.rm-card {
+    scroll-margin-top: 8px;
+}
+.rm-toolbar {
+    min-height: 72px;
+    padding: 16px 19px;
+    justify-content: flex-end;
+}
+.rm-toolbar .admin-search {
+    margin-right: auto;
+    width: min(240px, 100%);
+}
+.rm-count {
+    color: #73778d;
+    white-space: nowrap;
+}
+.rm-count b,
+.rm-footer b {
+    color: #614b80;
+    font-size: 16px;
+}
+.rm-count b {
+    margin-left: 8px;
+}
+.rm-card .roster-chips {
+    padding: 0 20px 14px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.rm-card .roster-chips button {
+    color: var(--admin-accent);
+    background: #f5f0fa;
+    cursor: pointer;
+    border: 0;
+    border-radius: 6px;
+    padding: 5px 8px;
+    overflow-wrap: anywhere;
+}
+.rm-table {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.rm-table table {
+    table-layout: fixed;
+    min-width: 920px;
+    width: 100%;
+    border-spacing: 0;
+}
+.rm-table td,
+.rm-table th {
+    text-align: center;
+    padding: 7px 6px;
+    border-bottom: 1px solid #eee9f5;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+}
+.rm-table th {
+    font-size: 13px;
+    background: #f8f7fb;
+    color: #635c76;
+    height: 47px;
+    font-weight: 500;
+}
+.rm-table td {
+    height: 68px;
+    font-size: 14px;
+}
+.rm-table td:has(.rm-empty) {
+    height: 138px;
+}
+.rm-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: #777d94;
+}
+.rm-table tr:hover,
+.rm-table tr[data-selected='true'] {
+    background: #faf8fd;
+}
+.rm-table tr:last-child td {
+    border-bottom: none;
+}
+.rm-table :is(th, td):nth-child(3) {
+    text-align: left;
+    padding-left: 26px;
+}
+.rm-table small,
+.rm-muted {
+    color: #8288a0;
+    font-size: 12px;
+}
+.rm-table small {
+    display: block;
+    line-height: 18px;
+    margin-top: 3px;
+}
+.rm-table td button {
+    font: inherit;
+    color: var(--admin-button-hover);
+    background: none;
+    cursor: pointer;
+    min-width: 40px;
+    border: none;
+    padding: 4px;
+}
+.rm-table td button:hover {
+    text-decoration: underline;
+}
+.rm-table td button:disabled {
+    color: #a9a9ba;
+    cursor: not-allowed;
+}
+.rm-table td [data-action='移出'],
+.rm-footer [data-action='移出'] {
+    color: var(--admin-danger);
+}
+.rm-table td span[data-action='转入'],
+.rm-footer [data-action='转入'] {
+    color: #087c5b;
+}
+.rm-footer {
+    position: sticky;
+    z-index: 5;
+    bottom: 8px;
+    /* 先利用当前页面右侧留白，仅补足 Agent 旁边不足的 12px 净距。 */
+    --agent-reserve: calc(var(--admin-agent-edge) + var(--admin-agent-size) + 12px);
+    --page-space: calc((100vw - var(--admin-sidebar-width) - 100%) / 2);
+    margin-right: max(0px, var(--agent-reserve) - var(--page-space));
+    padding: 13px 18px;
+    min-height: 68px;
+    box-shadow: 0 -3px 14px #44227108;
+    color: #736c82;
+}
+@media (min-width: 1080px) and (min-height: 561px) {
+    .lr-members-page {
+        min-height: calc(100dvh - var(--admin-header-height) - var(--admin-content-top) - 8px);
+    }
+    .rm-footer {
+        margin-top: auto;
+    }
+}
+.rm-footer > div {
+    column-gap: 20px;
+}
+.rm-footer b {
+    font-variant-numeric: tabular-nums;
+}
+.rm-footer span:last-child b {
+    color: #28213d;
+}
+.rm-paging {
+    padding: 14px 18px;
+    border-top: 1px solid #eee9f5;
+    color: #686079;
+}
+.rm-review {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    max-height: min(260px, 38dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.rm-review li {
+    display: grid;
+    grid-template-columns: minmax(0, 20%) minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 12px;
+    min-height: 64px;
+    border-bottom: 1px solid #efeaf6;
+    overflow-wrap: anywhere;
+}
+.rm-review small {
+    display: block;
+    color: #737b96;
+    margin-top: 3px;
+    font-size: 12px;
+}
+.rm-review [data-remove] {
+    font-size: 13px;
+    line-height: 20px;
+    border-radius: 5px;
+    padding: 3px 7px;
+    color: #087c6d;
+    background: #e5f5f1;
+}
+.rm-review [data-remove='true'] {
+    color: var(--admin-danger);
+    background: #fff1f1;
+}
+@media (max-width: 500px) {
+    .rm-review li {
+        grid-template-columns: minmax(0, 32%) minmax(0, 1fr) auto;
+        gap: 6px;
+        padding-inline: 2px;
+    }
+}
+@container (max-width:800px) {
+    .rm-toolbar {
+        justify-content: flex-start;
+    }
+    .rm-footer {
+        position: static;
+        margin-right: 0;
+    }
+    .rm-table tr:last-child td {
+        border-bottom: 0;
+    }
+}
+@media (max-height: 560px) {
+    .rm-footer {
+        position: static;
+        margin-right: 0;
+    }
+}
+
+.rm-top {
+    min-height: 40px;
+}
+@media (max-width: 1079px) {
+    .rm-footer {
+        position: static;
+        margin-right: 0;
+    }
+}

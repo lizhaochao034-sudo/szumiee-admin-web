@@ -1,0 +1,211 @@
+/* V21 共享列表与详情的页头位置，表格在窄屏独立横滚。 */
+.cl-page {
+    padding-top: 4px;
+    min-width: 0;
+    color: #27314b;
+    font-size: 14px;
+    line-height: 1.6;
+}
+.cl-heading,
+.cl-actions,
+.cl-search,
+.cl-paging,
+.cl-chips {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.cl-heading {
+    justify-content: space-between;
+    min-height: 40px;
+    margin-bottom: 20px;
+}
+.cl-heading h1 {
+    font-size: 22px;
+    margin: 0;
+    font-weight: 650;
+    line-height: 1.4;
+}
+.cl-actions {
+    margin-left: auto;
+}
+.cl-heading .cl-actions .ant-btn[data-learning-primary] {
+    height: 32px;
+    padding-inline: 13px;
+    box-shadow: none;
+}
+.cl-card {
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5dfef;
+    border-radius: 12px;
+    overflow: clip;
+}
+.cl-search {
+    padding: 16px 20px;
+    min-height: 70px;
+    justify-content: flex-end;
+    gap: 14px;
+}
+.cl-search .admin-search {
+    width: min(270px, 100%);
+    margin-right: auto;
+}
+.cl-search .ant-btn {
+    height: 34px;
+    padding-inline: 13px;
+}
+.cl-search b {
+    font-size: 16px;
+    color: #614b80;
+}
+.cl-chips {
+    gap: 8px;
+    padding: 0 20px 14px;
+}
+.cl-chips button {
+    border: 0;
+    background: #f5f0fa;
+    color: var(--admin-accent);
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 4px 8px;
+}
+.cl-grid {
+    min-width: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    border-radius: 10px 10px 0 0;
+}
+.cl-grid table {
+    width: 100%;
+    border-spacing: 0;
+    table-layout: fixed;
+    min-width: 940px;
+}
+.cl-grid td,
+.cl-grid th {
+    text-align: center;
+    vertical-align: middle;
+    border-bottom: 1px solid #ede8f4;
+    padding: 8px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+}
+.cl-grid th {
+    height: 46px;
+    background: #f8f7fb;
+    color: #645d75;
+    font-size: 13px;
+    font-weight: 600;
+}
+.cl-grid td {
+    height: 62px;
+    color: #69738c;
+    font-size: 14px;
+}
+.cl-grid :is(th, td):nth-child(3) {
+    text-align: left;
+}
+.cl-grid td:nth-child(8) {
+    font-size: 13px;
+}
+.cl-grid td:nth-child(2) {
+    color: #8288a0;
+    font-size: 13px;
+}
+.cl-grid td b {
+    color: #30334d;
+}
+.cl-grid tbody tr:is(:hover, [data-selected='true']) {
+    background: #faf8fd;
+}
+.cl-grid .cl-title,
+.cl-grid .cl-switch {
+    font: inherit;
+    border: 0;
+    cursor: pointer;
+    padding: 0;
+    max-width: 100%;
+    background: transparent;
+}
+.cl-grid .cl-title {
+    font-weight: 600;
+    text-align: left;
+    color: #27314b;
+    overflow-wrap: anywhere;
+}
+.cl-grid .cl-title:is(:focus-visible, :hover),
+.cl-grid .cl-switch {
+    color: var(--admin-accent);
+}
+.cl-grid .cl-switch {
+    min-height: 32px;
+    min-width: 40px;
+}
+.cl-grid .cl-switch:hover {
+    text-decoration: underline;
+}
+.cl-tag {
+    display: inline-block;
+    border-radius: 5px;
+    font-size: 13px;
+    padding: 3px 8px;
+    line-height: 19px;
+    background: #f1ebfa;
+    color: #745399;
+}
+.cl-paging {
+    padding: 14px 20px;
+    color: #73768b;
+}
+.cl-review {
+    max-height: 32dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    line-height: 2;
+    overflow-wrap: anywhere;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #f8f7fb;
+}
+@container (max-width:720px) {
+    .cl-search {
+        justify-content: flex-start;
+        gap: 10px;
+    }
+    .cl-actions {
+        margin-left: 0;
+    }
+}
+
+body .ant-modal-root .ant-modal.cl-availability {
+    .ant-modal-header {
+        padding: 22px 24px 0;
+        border: 0;
+    }
+    .cl-confirm-title {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        color: #262626;
+    }
+    .cl-confirm-title .anticon {
+        color: #faad14;
+        font-size: 22px;
+    }
+    .ant-modal-body {
+        padding: 8px 24px 0 58px;
+    }
+    .ant-modal-footer {
+        padding: 20px 24px 22px;
+        border: 0;
+        background: white;
+    }
+    .ant-modal-footer .ant-btn {
+        min-width: 64px;
+        min-height: 34px;
+    }
+}

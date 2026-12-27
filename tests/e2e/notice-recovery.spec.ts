@@ -57,7 +57,9 @@ for (const phase of ['核对账号', '弹窗试算', '发送前预览', '取消�
 
         await page.route('**/api/auth/members?*', async (route) => {
             const url = new URL(route.request().url());
-            const term = isLookup && url.searchParams.get('limit') === '100' ? '名单' : null;
+            // 成员目录的首屏与返回也按 100 条读取，只有通知弹窗的在途请求应被计入。
+            const lookup = isLookup && new URL(page.url()).pathname === '/notices';
+            const term = lookup && url.searchParams.get('limit') === '100' ? '名单' : null;
 
             expect(route.request().method()).toBe('GET');
             if (term) {

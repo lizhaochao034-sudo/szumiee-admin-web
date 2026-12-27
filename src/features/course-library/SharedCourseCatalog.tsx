@@ -1,394 +1,347 @@
-/**
- * @fileoverview 展示共享课程目录，维护本地搜索、状态筛选、分页与路线引用弹窗。
- *
- * 课程摘要与路线引用由上层页面读取后经 CourseLibrary 传入；筛选和分页都在已加载的摘要上完成，
- * 不额外请求，因此路线引用加载失败只影响“路线引用”列。
- */
-
-import { ColumnFilter, FilterChips } from '../../shared/RosterControls';
+// 列表只展示当前课程。切换页码、检索或应用筛选后清空本页勾选。
+import { ExclamationCircleFilled } from '@ant-design/icons';
+import { Alert, App, Button, Checkbox, Spin } from 'antd';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { AdminSearchInput } from '../../shared/AdminSearchInput';
+import { AdminColumnFilter } from '../../shared/AdminColumnFilter';
+import { AdminEmptyState, AdminReferenceList, AdminStatusTag } from '../../shared/AdminDisplay';
+import { AdminModal } from '../../shared/AdminModal';
+import { useListPosition, useViewMemory } from '../../shared/adminViewSession';
+import { useLocalDraft } from '../../shared/AdminDraftScope';
+import { useReturnPosition } from '../../shared/useReturnPosition';
 import { Pagination } from '../../shared/Pagination';
-import { SearchOutlined } from '@ant-design/icons';
-import { Alert, Button, Empty, Input, Modal, Select, Table, Tag } from 'antd';
-import type { TableColumnsType } from 'antd';
-import { useRef, useState } from 'react';
 import {
-    copySharedCourse,
     setCourseAvailability,
+    sharedCourseLevels,
     type CourseAvailability,
     type SharedCourse,
 } from '../learning-data/sharedCourseRepository';
-import CourseVersions from './CourseVersions';
+import { useCourseFacts } from '../learning-data/useCourseFacts';
 import type { RouteRecord } from '../learning-data/types';
 import { referencingRoutes } from './courseEditorModel';
-import styles from './CourseLibrary.module.css';
+import './catalog.css';
 
-/** 目录的属性：课程摘要、路线引用及其重试回调、课程选择回调与隐藏标识。 */
 type Props = {
     courses: SharedCourse[];
     routes?: RouteRecord[];
     referencesError?: string;
     retryReferences: () => void;
     onSelectCourse: (id: string) => void;
-    onCopied?: (id: string) => void;
-    onAvailabilityChanged?: (saved?: CourseAvailability) => void;
+    onAvailabilityChanged?: (saved: CourseAvailability[]) => void;
     hidden: boolean;
 };
+type Filter = 'level' | 'status';
+type View = { query: string; level: string[]; status: string[]; page: number };
+type Intent = { disable: boolean; rows: SharedCourse[]; skip: number };
+const empty: View = { query: '', level: [], status: [], page: 1 };
+const size = 20;
+const status = (row: SharedCourse) => (row.status === 'disabled' ? '已停用' : '已启用');
+const choices = (names: readonly string[]) => Object.fromEntries(names.map((name) => [name, name]));
+const idOf = (row: SharedCourse) => row.course_id;
 
-/** 目录每页条数，只在本地对已加载的摘要切片。 */
-const CATALOG_PAGE_SIZE = 10;
-
-/**
- * 把共享课程状态映射为中文标签，未知状态原样展示。
- *
- * 后端状态可能是 active、available、disabled、draft 或后续新增值；未识别的状态不阻断筛选，
- * 直接以原文同时作为标签和筛选项。
- *
- * @param course 共享课程目录条目。
- * @returns 用于展示和筛选的状态文本。
- */
-function sharedCourseStatus(course: SharedCourse) {
-    const status = course.status.trim();
-    switch (status) {
-        case 'active':
-        case 'available':
-            return '可用';
-        case 'disabled':
-            return '已停用';
-        case 'draft':
-            return '草稿';
-        default:
-            return status || '未提供';
-    }
-}
-
-/**
- * 管理目录的搜索、状态筛选、分页与路线引用弹窗。
- *
- * 隐藏时返回 null 但保留内部筛选状态；目录刷新使页码越界时把页码钳制到最后一页，
- * 避免停留在空页。
- *
- * @param props 课程、路线引用及其重试回调、课程选择回调和隐藏标识。
- */
+// 组合目录摘要、章节统计及路线引用，按筛选结果分页。
 export default function SharedCourseCatalog({
     courses,
     routes,
     referencesError,
     retryReferences,
     onSelectCourse,
-    onCopied,
     onAvailabilityChanged,
     hidden,
 }: Props) {
-    const [query, setQuery] = useState('');
-    const [status, setStatus] = useState<string>();
-    const [page, setPage] = useState(1);
-    const [refsId, setRefsId] = useState<string>();
-    const copyInFlight = useRef(false);
-    const [copyingId, setCopyingId] = useState<string>();
-    const [copyError, setCopyError] = useState('');
-    const [availabilityTarget, setAvailabilityTarget] = useState<SharedCourse>();
-    const [availabilityError, setAvailabilityError] = useState('');
-    const [availabilityPending, setAvailabilityPending] = useState(false);
-    const availabilityInFlight = useRef(false);
-    const availabilityLabel = availabilityTarget?.['status'] === 'disabled' ? '启用' : '停用';
-    const catalog = useRef<HTMLElement>(null);
-    // 筛选项取当前目录出现过的状态，避免出现必定为空的选项。
-    const statuses = [...new Set(courses.map(sharedCourseStatus))];
+    const { initial, remember } = useViewMemory<View>('courses');
+    const [filter, setFilter] = useState(initial ?? empty);
+    const [picked, setPicked] = useState<string[]>([]);
+    const [intent, setIntent] = useState<Intent>();
+    const [busy, setBusy] = useState(false);
+    const [failure, setFailure] = useState('');
+    const lock = useRef(false);
+    const card = useRef<HTMLDivElement>(null);
+    const { message } = App.useApp();
+    useLocalDraft(false, busy);
+    const { query, status: states, level: levels, page } = filter;
     const term = query.trim().toLocaleLowerCase();
-    const filtered = courses.filter(
-        (course) =>
-            (!term || course.name.toLocaleLowerCase().includes(term)) &&
-            (!status || status === sharedCourseStatus(course)),
+    const matches = courses.filter(
+        (row) => row.name.toLocaleLowerCase().includes(term) && (!states.length || states.includes(status(row))),
     );
-    const pageCount = Math.max(1, Math.ceil(filtered.length / CATALOG_PAGE_SIZE));
-    const currentPage = Math.min(page, pageCount);
-    // 目录刷新后钳制页码，后续增加课程时不会跳回之前的越界页。
-    if (currentPage !== page) setPage(currentPage);
-    const start = (currentPage - 1) * CATALOG_PAGE_SIZE;
-    const pageCourses = filtered.slice(start, start + CATALOG_PAGE_SIZE);
-    const refs = refsId && routes ? referencingRoutes(routes, refsId) : [];
-
-    /**
-     * 更新课程目录的当前分页。
-     * @param next 用户选中的页码。
-     */
-    function changePage(next: number) {
-        if (next === currentPage) return;
-        setPage(next);
-        requestAnimationFrame(() => catalog.current?.scrollIntoView({ block: 'start' }));
+    const first = (page - 1) * size;
+    // 目录接口没有等级与任务数。普通翻页仅读当前页，跨等级筛选才补读所有相关课程。
+    const requested = levels.length ? matches : matches.slice(first, first + size);
+    const facts = useCourseFacts(
+        requested.map(idOf),
+        JSON.stringify(requested.map((c) => [c.course_id, c.updated_at])),
+    );
+    const visibleMatches = levels.length
+        ? matches.filter((c) => levels.includes(facts.items[c.course_id]?.level ?? ''))
+        : matches;
+    const pages = Math.max(1, Math.ceil(visibleMatches.length / size));
+    const loading = !!levels.length && facts.pending;
+    const rows = visibleMatches.slice(first, first + size);
+    const selection = rows.filter((row) => picked.includes(row.course_id));
+    const ids = rows.map(idOf);
+    const canWrite = Boolean(onAvailabilityChanged);
+    const returnTo = useReturnPosition(hidden);
+    useListPosition('courses', !hidden && !loading);
+    useLayoutEffect(() => remember(filter), [remember, filter]);
+    if (page > pages && !loading && !facts.error) setFilter({ ...filter, page: pages });
+    function move(next: Partial<View>) {
+        setFilter({ ...filter, page: 1, ...next });
+        setPicked([]);
+        if (next.page) requestAnimationFrame(() => card.current?.closest('[data-admin-scroll]')?.scrollTo({ top: 0 }));
     }
-
-    async function copyCourse(id: string) {
-        if (!onCopied || copyInFlight.current) return;
-        copyInFlight.current = true;
-        setCopyingId(id);
-        setCopyError('');
+    function apply(key: Filter, items: string[]) {
+        move({ [key]: items });
+    }
+    function plan(items: SharedCourse[], disable: boolean) {
+        const rows = items.filter((c) => (c.status === 'disabled') !== disable);
+        if (rows.length && canWrite && !lock.current) setIntent({ rows, disable, skip: items.length - rows.length });
+    }
+    const action = intent?.disable ? '停用' : '启用';
+    async function submit() {
+        if (!intent || !onAvailabilityChanged || lock.current) return;
+        lock.current = true;
+        setBusy(true);
+        setFailure('');
+        const saved: CourseAvailability[] = [];
+        const failed: string[] = [];
         try {
-            onCopied((await copySharedCourse(id)).course_id);
-        } catch (error) {
-            setCopyError(error instanceof Error ? error.message : '复制课程失败，请刷新课程库核对。');
+            for (const course of intent.rows) {
+                try {
+                    saved.push(await setCourseAvailability(course, intent.disable));
+                } catch (e) {
+                    failed.push(course.name + '（' + (e instanceof Error ? e.message : '结果未确认') + '）');
+                }
+            }
+            onAvailabilityChanged(saved);
+            setPicked((old) => old.filter((id) => !saved.some((item) => item.course_id === id)));
+            const note =
+                '已' + action + ' ' + saved.length + ' 门课程' + (intent.skip ? '，跳过 ' + intent.skip + ' 门' : '');
+            if (failed.length) setFailure(note + '，失败 ' + failed.length + ' 门，' + failed.join('、'));
+            else void message.success(note);
+            setIntent(undefined);
         } finally {
-            copyInFlight.current = false;
-            setCopyingId(undefined);
+            setBusy(false);
+            lock.current = false;
         }
     }
-
-    async function confirmAvailability() {
-        if (!availabilityTarget || !onAvailabilityChanged || availabilityInFlight.current) return;
-        availabilityInFlight.current = true;
-        setAvailabilityPending(true);
-        setAvailabilityError('');
-
-        try {
-            const result = await setCourseAvailability(availabilityTarget, availabilityLabel === '停用');
-            onAvailabilityChanged(result);
-        } catch (error) {
-            setAvailabilityError(error instanceof Error ? error.message : '课程状态未确认，请核对课程目录。');
-            onAvailabilityChanged();
-        } finally {
-            availabilityInFlight.current = false;
-            setAvailabilityPending(false);
-            setAvailabilityTarget(undefined);
-        }
-    }
-
-    if (hidden) return null;
-
-    // 列渲染器根据课程摘要返回名称、节数、状态及操作单元格。路线引用独立加载，缺少数据时显示占位。
-    const columns: TableColumnsType<SharedCourse> = [
-        {
-            title: '课程名称',
-            render: (_, course) => (
-                <button type="button" className={styles.nameButton} onClick={() => onSelectCourse(course.course_id)}>
-                    {course.name || '未命名课程'}
-                </button>
-            ),
-        },
-        { title: '节数', width: '10%', align: 'center', render: (_, course) => course.chapter_count },
-        {
-            title: '内容版本',
-            width: '13%',
-            align: 'center',
-            render: (_, course) =>
-                course.latest_version_number === undefined
-                    ? '未提供'
-                    : course.latest_version_number === null
-                      ? '尚无可用版本'
-                      : 'v' + course.latest_version_number,
-        },
-        {
-            title: (
-                <ColumnFilter label="状态" active={!!status}>
-                    <Select
-                        style={{ width: 200 }}
-                        aria-label="课程状态"
-                        placeholder="全部状态"
-                        allowClear
-                        value={status}
-                        onChange={(value) => {
-                            setStatus(value);
-                            setPage(1);
-                        }}
-                        options={statuses.map((value) => ({ value, label: value }))}
-                    />
-                </ColumnFilter>
-            ),
-            width: '13%',
-            align: 'center',
-            render: (_, course) => (
-                <Tag className={`${styles.statusTag} roster-state`} data-state={course.status.trim()}>
-                    {sharedCourseStatus(course)}
-                </Tag>
-            ),
-        },
-        {
-            title: '路线引用',
-            width: '13%',
-            align: 'center',
-            render: (_, course) =>
-                routes ? (
-                    <Button onClick={() => setRefsId(course.course_id)}>
-                        {referencingRoutes(routes, course.course_id).length} 条路线
-                    </Button>
-                ) : (
-                    <span>—</span>
-                ),
-        },
-        {
-            title: '操作',
-            width: '26%',
-            align: 'center',
-            render: (_, course) => (
-                <div className={styles.headerActions}>
-                    <CourseVersions historyOnly courseId={course.course_id} onSaved={async () => {}} />
-                    {onCopied && (
-                        <Button
-                            size="small"
-                            autoInsertSpace={false}
-                            disabled={Boolean(copyingId)}
-                            loading={copyingId === course.course_id}
-                            onClick={() => void copyCourse(course.course_id)}
-                        >
-                            复制
-                        </Button>
-                    )}
-                    {onAvailabilityChanged && (
-                        <Button
-                            data-admin-remove={course['status'] !== 'disabled'}
-                            size="small"
-                            autoInsertSpace={false}
-                            onClick={() => setAvailabilityTarget(course)}
-                        >
-                            {course['status'] === 'disabled' ? '启用' : '停用'}
-                        </Button>
-                    )}
-                </div>
-            ),
-        },
-    ];
-
     return (
-        <>
-            {availabilityError && (
-                <Alert type="error" title={availabilityError} closable onClose={() => setAvailabilityError('')} />
-            )}
-            {copyError && <Alert type="error" title={copyError} closable onClose={() => setCopyError('')} />}
-
-            {referencesError ? (
-                <p role="status">
-                    路线引用加载失败。 <Button onClick={retryReferences}>重试路线引用</Button>
-                </p>
-            ) : (
-                !routes && <p role="status">正在加载路线引用…</p>
-            )}
-            <section className={`${styles.catalog} roster-panel roster-catalog`} aria-label="课程目录" ref={catalog}>
-                <section className="roster-toolbar" aria-label="课程筛选">
-                    <Input
-                        allowClear
-                        type="search"
-                        value={query}
-                        prefix={<SearchOutlined />}
-                        aria-label="搜索课程名称"
-                        placeholder="搜索课程名称"
-                        onChange={(event) => {
-                            setQuery(event.target.value);
-                            setPage(1);
-                        }}
-                    />
-                    <div className="roster-summary">
-                        筛选结果 <strong>{filtered.length}</strong> 门
-                        <Button
-                            disabled={!status && !query}
-                            onClick={() => {
-                                setQuery('');
-                                setStatus(undefined);
-                                setPage(1);
-                            }}
-                        >
-                            清空筛选
-                        </Button>
-                    </div>
-                </section>
-                <FilterChips
-                    items={[
-                        [
-                            '课程',
-                            query,
-                            () => {
-                                setQuery('');
-                                setPage(1);
-                            },
-                        ],
-                        [
-                            '状态',
-                            status,
-                            () => {
-                                setStatus(undefined);
-                                setPage(1);
-                            },
-                        ],
-                    ]}
+        <div hidden={hidden} className="cl-card" ref={card}>
+            {referencesError && (
+                <Alert
+                    type="warning"
+                    title={referencesError}
+                    action={<Button onClick={retryReferences}>重试路线引用</Button>}
                 />
-                <div tabIndex={0} role="region" aria-label="课程列表" className={styles.tableRegion}>
-                    <Table
-                        className="roster-table"
-                        rowKey="course_id"
-                        size="middle"
-                        tableLayout="fixed"
-                        columns={columns}
-                        dataSource={pageCourses}
-                        pagination={false}
-                        locale={{
-                            emptyText: (
-                                <Empty
-                                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                    description={courses.length ? '没有符合条件的课程' : '暂无课程'}
-                                />
-                            ),
-                        }}
-                    />
-                </div>
-                <div className={styles.catalogFooter}>
-                    {filtered.length > 0 && (
-                        <div className={styles.catalogPagination}>
-                            <Pagination
-                                label="课程列表分页"
-                                page={currentPage}
-                                totalPages={pageCount}
-                                onChange={changePage}
-                            />
-                            <span className={styles.pageCount} aria-live="polite">
-                                {currentPage}/{pageCount}页
-                            </span>
-                        </div>
+            )}
+            {facts.error && (
+                <Alert
+                    type="warning"
+                    title="部分课程等级、任务数读取失败，筛选结果可能不全。"
+                    action={<Button onClick={facts.retry}>重试</Button>}
+                />
+            )}
+            {failure && <Alert type="error" title={failure} closable onClose={() => setFailure('')} />}
+            <div className="cl-search">
+                <AdminSearchInput
+                    value={query}
+                    aria-label="搜索课程名称"
+                    placeholder="搜索课程名称"
+                    onQuery={(query) => move({ query })}
+                />
+                {canWrite && !!selection.length && (
+                    <>
+                        <span>
+                            已选 <b>{selection.length}</b> 门
+                        </span>
+                        <Button
+                            disabled={!selection.some((c) => c.status === 'disabled')}
+                            onClick={() => plan(selection, false)}
+                        >
+                            批量启用
+                        </Button>
+                        <Button
+                            danger
+                            disabled={!selection.some((c) => c.status !== 'disabled')}
+                            onClick={() => plan(selection, true)}
+                        >
+                            批量停用
+                        </Button>
+                    </>
+                )}
+                <span>
+                    筛选结果 <b>{loading ? '—' : visibleMatches.length}</b> 门
+                </span>
+                <Button onClick={() => move(empty)}>清空筛选</Button>
+            </div>
+            {!!(states.length + levels.length) && (
+                <div className="cl-chips" role="group" aria-label="当前筛选条件">
+                    {(['level', 'status'] as const).flatMap((key) =>
+                        filter[key].map((v) => (
+                            <button
+                                key={key + v}
+                                type="button"
+                                aria-label={'移除' + v}
+                                onClick={() =>
+                                    apply(
+                                        key,
+                                        filter[key].filter((x) => x !== v),
+                                    )
+                                }
+                            >
+                                {key === 'level' ? '等级' : '状态'} · {v}　×
+                            </button>
+                        )),
                     )}
                 </div>
-            </section>
-            <Modal
-                width={420}
-                title={availabilityLabel + '课程'}
-                open={Boolean(availabilityTarget)}
-                confirmLoading={availabilityPending}
-                cancelText="取消"
-                okText={'确认' + availabilityLabel}
-                okButtonProps={{
-                    className: availabilityLabel === '停用' ? 'admin-remove-solid' : undefined,
-                    danger: availabilityLabel === '停用',
-                }}
-                cancelButtonProps={{ disabled: availabilityPending, autoInsertSpace: false }}
-                closable={!availabilityPending}
-                keyboard={!availabilityPending}
-                mask={{ closable: !availabilityPending }}
-                onCancel={() => setAvailabilityTarget(undefined)}
-                onOk={() => void confirmAvailability()}
-            >
-                <p>
-                    确认{availabilityLabel}「{availabilityTarget?.['name']}」？
-                </p>
-                <p>
-                    {availabilityLabel === '停用'
-                        ? '课程将从路线新增候选中移除，已有路线引用保留。'
-                        : '有可用版本的课程将重新出现在路线新增候选中。'}
-                </p>
-            </Modal>
-            <Modal
-                width={640}
-                title="路线引用"
-                open={Boolean(refsId)}
-                onCancel={() => setRefsId(undefined)}
-                footer={null}
-                destroyOnHidden
-            >
-                {refs.length ? (
-                    <ul>
-                        {refs.map((route) => (
-                            <li key={route.route_id}>{route.draft?.name || route.published?.name || '未命名路线'}</li>
+            )}
+            <div className="cl-grid">
+                <table aria-label="课程目录">
+                    <colgroup>
+                        {[4, 5, 20, 9, 8, 8, 10, 26, 10].map((n, i) => (
+                            <col key={i} style={{ width: n + '%' }} />
                         ))}
-                    </ul>
-                ) : (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无路线引用" />
-                )}
-            </Modal>
-        </>
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>
+                                <Checkbox
+                                    aria-label="全选本页课程"
+                                    disabled={!canWrite || !rows.length}
+                                    checked={!!rows.length && selection.length === rows.length}
+                                    indeterminate={!!selection.length && selection.length < rows.length}
+                                    onChange={(event) => setPicked(event.target.checked ? ids : [])}
+                                />
+                            </th>
+                            <th>序号</th>
+                            <th>课程名称</th>
+                            <th>
+                                <AdminColumnFilter
+                                    label="等级"
+                                    options={choices(sharedCourseLevels)}
+                                    selected={levels}
+                                    apply={(v) => apply('level', v)}
+                                />
+                            </th>
+                            <th>章节</th>
+                            <th>任务</th>
+                            <th>
+                                <AdminColumnFilter
+                                    label="状态"
+                                    options={choices(['已启用', '已停用'])}
+                                    selected={states}
+                                    apply={(v) => apply('status', v)}
+                                />
+                            </th>
+                            <th>路线引用</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((course, i) => {
+                            const id = course.course_id;
+                            const fact = facts.items[id];
+                            const enabled = course.status !== 'disabled';
+                            const name = course.name || '未命名课程';
+                            const checked = picked.includes(id);
+                            const refs =
+                                routes &&
+                                referencingRoutes(routes, id).map(
+                                    (row) => row.draft?.name || row.published?.name || '未命名路线',
+                                );
+                            return (
+                                <tr key={id} data-selected={checked}>
+                                    <td>
+                                        <Checkbox
+                                            aria-label={'选择' + name}
+                                            disabled={!canWrite}
+                                            checked={checked}
+                                            onChange={() =>
+                                                setPicked(checked ? picked.filter((v) => v !== id) : [...picked, id])
+                                            }
+                                        />
+                                    </td>
+                                    <td>{first + i + 1}</td>
+                                    <td>
+                                        <button
+                                            type="button"
+                                            className="cl-title"
+                                            onClick={(event) => {
+                                                returnTo(event.currentTarget);
+                                                onSelectCourse(id);
+                                            }}
+                                        >
+                                            {name}
+                                        </button>
+                                    </td>
+                                    <td>{fact?.level ? <span className="cl-tag">{fact.level}</span> : '—'}</td>
+                                    <td>
+                                        <b>{fact?.chapters ?? course.chapter_count}</b> 章
+                                    </td>
+                                    <td>
+                                        <b>{fact?.tasks ?? '—'}</b> 项
+                                    </td>
+                                    <td>
+                                        <AdminStatusTag enabled={enabled} />
+                                    </td>
+                                    <td>{refs ? <AdminReferenceList names={refs} /> : '—'}</td>
+                                    <td>
+                                        {canWrite ? (
+                                            <button
+                                                type="button"
+                                                className="cl-switch"
+                                                data-admin-remove={enabled}
+                                                onClick={() => plan([course], enabled)}
+                                            >
+                                                {enabled ? '停用' : '启用'}
+                                            </button>
+                                        ) : (
+                                            '—'
+                                        )}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+            {!rows.length && (loading ? <Spin /> : <AdminEmptyState label="课程" filtered />)}
+            <div className="cl-paging">
+                <span>共 {loading ? '—' : visibleMatches.length} 条</span>
+                <Pagination page={page} totalPages={pages} disabled={loading} onChange={(page) => move({ page })} />
+            </div>
+            <AdminModal
+                open={!!intent}
+                destroyOnHidden
+                width={416}
+                className="cl-availability"
+                title={
+                    <span className="cl-confirm-title">
+                        <ExclamationCircleFilled aria-hidden />
+                        {'确认' + action + ' ' + (intent?.rows.length ?? 0) + ' 门课程？'}
+                    </span>
+                }
+                okText={action}
+                cancelText="取消"
+                okType={intent?.disable ? 'default' : 'primary'}
+                okButtonProps={{ danger: intent?.disable, autoInsertSpace: false }}
+                confirmLoading={busy}
+                closable={false}
+                keyboard={!busy}
+                mask={{ closable: false }}
+                cancelButtonProps={{ disabled: busy }}
+                onCancel={() => {
+                    if (!lock.current) setIntent(undefined);
+                }}
+                onOk={submit}
+            >
+                {!!intent?.skip && <p>将跳过 {intent.skip} 门状态未变的课程</p>}
+                <div className="cl-review">
+                    {intent?.rows.map((row) => (
+                        <div key={row.course_id}>{row.name}</div>
+                    ))}
+                </div>
+                {intent?.disable && <p>停用后不能新增引用，已有路线保留课程。</p>}
+            </AdminModal>
+        </div>
     );
 }

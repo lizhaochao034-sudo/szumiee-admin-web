@@ -6,8 +6,12 @@
  * 后者传入 fixedPeriod 固定期次，要求复制后的课程改用共享课程引用。
  */
 
-import { Alert, Button, Input, Modal, Select, Spin } from 'antd';
-import { useEffect, useState } from 'react';
+import { useAdminConfirm } from '../../shared/useAdminConfirm';
+import { useLocalDraft } from '../../shared/AdminDraftScope';
+import { AdminModal } from '../../shared/AdminModal';
+import { Alert, Button, Input, Spin, type InputRef } from 'antd';
+import { AdminSelect } from '../../shared/AdminSelect';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { RouteContent, RouteRecord } from '../learning-data/types';
 
 /**
@@ -36,12 +40,22 @@ export default function CreateRouteDialog({
     close: () => void;
     create: (content: RouteContent) => void;
 }) {
+    const nameInput = useRef<InputRef>(null);
+    const errorId = useId();
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
     const [sourceId, setSourceId] = useState('');
     // 传入固定期次即共享版入口：期次不可编辑，复制来的课程也不能固定旧版本。
     const shared = fixedPeriod !== undefined;
     const [period, setPeriod] = useState(fixedPeriod ?? '');
+    const ask = useAdminConfirm();
+    const dirty = Boolean(name || description || sourceId || period !== (fixedPeriod ?? ''));
+    useLocalDraft(dirty, busy);
+
+    async function requestClose() {
+        if (!busy && (!dirty || (await ask('放弃未保存的新路线？')))) close();
+    }
+
     const [checked, setChecked] = useState(false);
     // 名称去空格后比较，草稿名与已发布名都算已存在的路线。
     const trimmedName = name.trim();
@@ -102,7 +116,10 @@ export default function CreateRouteDialog({
     function submit() {
         if (busy) return;
         setChecked(true);
-        if (error) return;
+        if (error) {
+            nameInput.current?.focus();
+            return;
+        }
         const source = loadSource ? selectedSource?.value : sources.find(({ value }) => value === sourceId)?.source;
         // 选了来源却没取到内容时中止，避免创建出丢失课程安排的路线。
         if (sourceId && !source) return;
@@ -120,7 +137,7 @@ export default function CreateRouteDialog({
     }
 
     return (
-        <Modal
+        <AdminModal
             open
             centered
             width={640}
@@ -129,7 +146,7 @@ export default function CreateRouteDialog({
             cancelText="取消"
             okText="创建路线"
             okButtonProps={{ disabled: sourcePending || Boolean(sourceId && selectedSource?.error) }}
-            onCancel={busy ? undefined : close}
+            onCancel={requestClose}
             onOk={submit}
             keyboard={!busy}
             mask={{ closable: !busy }}
@@ -146,8 +163,11 @@ export default function CreateRouteDialog({
             >
                 {serverError && <Alert showIcon type="error" title={serverError} />}
                 <label>
-                    路线名称
+                    <span className="admin-required">路线名称</span>
                     <Input
+                        ref={nameInput}
+                        aria-required="true"
+                        aria-describedby={checked && error ? errorId : undefined}
                         autoFocus
                         maxLength={200}
                         disabled={busy}
@@ -158,13 +178,13 @@ export default function CreateRouteDialog({
                     />
                 </label>
                 {checked && error && (
-                    <span className="lr-create-error" role="alert">
+                    <span id={errorId} className="lr-create-error" role="alert">
                         {error}
                     </span>
                 )}
                 <label>
                     创建方式
-                    <Select
+                    <AdminSelect
                         aria-label="创建方式"
                         disabled={busy}
                         value={sourceId}
@@ -210,6 +230,6 @@ export default function CreateRouteDialog({
                     />
                 </label>
             </form>
-        </Modal>
+        </AdminModal>
     );
 }

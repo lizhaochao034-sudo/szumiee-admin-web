@@ -20,7 +20,7 @@ test('成员详情展示真实字段，确认重置可返回，失败后支持�
         avatar_url: null,
         revision: '123',
         department_duties: ['宣传部 · 副部长'],
-        camp_years: [2026],
+        camp_years: [2026, 2025],
     };
     let isDetailUnavailable = true;
     let resetCalls = 0;
@@ -42,11 +42,7 @@ test('成员详情展示真实字段，确认重置可返回，失败后支持�
         }
         if (path === '/api/auth/overview') return route.fulfill({ json: { members: 1, schools: 1 } });
         if (path === '/api/auth/members') {
-            const query = new URL(route.request().url()).searchParams.get('q');
-
-            if (query === '旧接口') return route.fulfill({ json: { items: [member], next_offset: null } });
-            if (query === '无匹配') return route.fulfill({ json: { items: [], next_offset: null, matched_count: 0 } });
-            return route.fulfill({ json: { items: [member], next_offset: null, matched_count: 37 } });
+            return route.fulfill({ json: { items: [member], next_offset: null, matched_count: 1 } });
         }
         if (path === '/api/auth/seating/members/profile-demo/camps') {
             return route.fulfill({ json: { years: [2026, 2025] } });
@@ -93,17 +89,17 @@ test('成员详情展示真实字段，确认重置可返回，失败后支持�
 
     await page.goto('/people/members');
     const count = page.locator('.member-list-count');
-    const search = page.getByRole('searchbox', { name: '搜索姓名或账号' });
+    const search = page.getByRole('searchbox', { name: '搜索姓名、账号' });
 
-    await expect(count).toHaveText('筛选结果 37 人');
-    await search.fill('旧接口');
+    await expect(count).toHaveText('筛选结果 1 人');
+    await search.fill('demo-26');
     await search.press('Enter');
-    await expect(count).toHaveText('本页 1 人 · 筛选总数暂缺');
+    await expect(count).toHaveText('筛选结果 1 人');
     await search.fill('无匹配');
     await search.press('Enter');
     await expect(count).toHaveText('筛选结果 0 人');
     await page.getByRole('button', { name: '清空筛选' }).click();
-    await expect(count).toHaveText('筛选结果 37 人');
+    await expect(count).toHaveText('筛选结果 1 人');
     await page.getByRole('button', { name: '查看详情', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '成员详情' });
     await expect(dialog).toContainText('无法读取账号详情');
@@ -116,8 +112,37 @@ test('成员详情展示真实字段，确认重置可返回，失败后支持�
     await expect(dialog).toContainText('生物医学工程');
     await expect(dialog).toContainText('部门干事');
     await expect(dialog).toContainText('初阶');
-    await expect(dialog).toContainText('宣传部 · 副部长');
+    await expect(dialog).toContainText('组织部');
     await expect(dialog).toContainText('2026 年卓工训练营');
+    await expect(dialog.getByRole('link', { name: '查看学习详情' })).toHaveAttribute('href', /profile-demo$/);
+    await dialog.getByRole('button', { name: '编辑资料' }).click();
+    await expect(dialog.getByRole('region', { name: '编辑成员资料' })).toBeVisible();
+    await dialog.getByLabel('专业', { exact: true }).fill('独立修改专业');
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('成员档案已变化。已回读最新资料');
+    await expect(dialog.getByLabel('专业', { exact: true })).toHaveValue('独立修改专业');
+    expect(patches[0].body['expected_revision']).toBe('123');
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog.getByRole('region', { name: '编辑成员资料' })).toHaveCount(0);
+    await expect(dialog).toContainText('独立修改专业');
+    expect(patches[1].body['expected_revision']).toBe('124');
+    await expect(dialog.getByRole('button', { name: '编辑资料' })).toBeEnabled();
+    await dialog.getByRole('button', { name: '编辑资料' }).click();
+    await dialog.getByLabel('年级', { exact: true }).fill('2027级');
+    await dialog.getByRole('button', { name: /^取\s*消$/ }).click();
+    await page.getByRole('button', { name: '放弃修改' }).click();
+    await expect(dialog).toContainText('2026级');
+    expect(patches).toHaveLength(2);
+    await dialog.getByRole('button', { name: '编辑资料' }).click();
+    await dialog.getByRole('combobox', { name: '协会状态' }).click();
+    await page.getByRole('option', { name: '已退会' }).click();
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog.getByText('已退会')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '编辑资料' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: '卓工训练营', exact: true }).click();
+    await page.getByRole('button', { name: '查看详情', exact: true }).click();
     const seats = dialog.getByRole('region', { name: '训练营座位' });
     await expect(seats.getByRole('alert')).toContainText('座位信息读取失败');
     await seats.getByRole('button', { name: '重试座位读取' }).click();
@@ -129,29 +154,6 @@ test('成员详情展示真实字段，确认重置可返回，失败后支持�
     await seats.getByRole('combobox', { name: '座位所属年度' }).selectOption('2025');
     await expect(seats.getByText('未分配', { exact: true })).toHaveCount(2);
     await expect(seats.getByRole('link', { name: '查看座位' })).toHaveCount(0);
-    await expect(dialog.getByRole('link', { name: '查看学习详情' })).toHaveAttribute('href', /profile-demo$/);
-    await dialog.getByRole('button', { name: '编辑资料' }).click();
-    await expect(dialog.getByRole('region', { name: '编辑成员资料' })).toBeVisible();
-    await dialog.getByLabel('专业', { exact: true }).fill('独立修改专业');
-    await dialog.getByRole('button', { name: '保存资料' }).click();
-    await expect(dialog.getByRole('alert')).toContainText('已由其他管理员修改');
-    await expect(dialog.getByLabel('专业', { exact: true })).toHaveValue('独立修改专业');
-    expect(patches[0].body['expected_revision']).toBe('123');
-    await dialog.getByRole('button', { name: '保存资料' }).click();
-    await expect(dialog.getByRole('region', { name: '编辑成员资料' })).toHaveCount(0);
-    await expect(dialog).toContainText('独立修改专业');
-    expect(patches[1].body['expected_revision']).toBe('124');
-    await expect(dialog.getByRole('button', { name: '编辑资料' })).toBeEnabled();
-    await dialog.getByRole('button', { name: '编辑资料' }).click();
-    await dialog.getByLabel('年级', { exact: true }).fill('2027级');
-    await dialog.getByRole('button', { name: /^取\s*消$/ }).click();
-    await expect(dialog).toContainText('2026级');
-    expect(patches).toHaveLength(2);
-    await dialog.getByRole('button', { name: '编辑资料' }).click();
-    await dialog.getByRole('combobox', { name: '协会状态' }).click();
-    await page.getByRole('option', { name: '已退会' }).click();
-    await dialog.getByRole('button', { name: '保存资料' }).click();
-    await expect(dialog.getByText('已退会')).toBeVisible();
     await seats.getByRole('combobox', { name: '座位所属年度' }).selectOption('2026');
     await expect(dialog.getByRole('button', { name: '分配座位' })).toBeVisible();
     await dialog.getByRole('button', { name: '分配座位' }).click();
@@ -159,10 +161,12 @@ test('成员详情展示真实字段，确认重置可返回，失败后支持�
     await expect(assignment).toBeVisible();
     await assignment.getByRole('button', { name: '取消' }).click();
     await page.screenshot({ path: testInfo.outputPath('成员详情-隔离合成样例.png'), animations: 'disabled' });
+    await dialog.getByRole('button', { name: '编辑资料' }).click();
     await dialog.getByRole('button', { name: '重置密码', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: '确认重置密码' });
     await expect(confirmation).toContainText('原密码将失效');
     await confirmation.getByRole('button', { name: '返回详情' }).click();
+    await dialog.getByRole('button', { name: '取消' }).click();
     await expect(dialog.getByRole('heading', { name: '样例明远' })).toBeVisible();
     await expect(page).toHaveURL(/people\/members$/);
     expect(resetCalls).toBe(0);

@@ -39,11 +39,13 @@
         box-shadow 0.15s;
 }
 #member-enrollment button:hover:not(:disabled) {
-    filter: brightness(1.1);
+    filter: brightness(0.94);
     box-shadow: 0 3px 9px #364a8226;
 }
 #member-enrollment button.red {
-    background: #b4242d;
+    background: white;
+    color: var(--admin-danger);
+    border: 1px solid var(--admin-neutral-border);
 }
 #member-enrollment button[data-act='back'] {
     background: #fff;
@@ -152,7 +154,8 @@
     margin: 0 auto 0 0;
     font-weight: 600;
 }
-#enroll-total {
+#enroll-total,
+#member-enrollment .enroll-picked {
     font-size: 13px;
     font-weight: 500;
     background: #eeeffa;
@@ -164,7 +167,8 @@
     overflow: auto;
     border-radius: 10px;
     border: 1px solid var(--line);
-    max-height: max(272px, calc(100vh - 445px));
+    max-height: max(216px, calc(100dvh - 445px));
+    padding: 0;
     scroll-padding-top: 50px;
 }
 #member-enrollment table {
@@ -185,7 +189,7 @@
 }
 #member-enrollment th {
     padding: 0 12px;
-    height: 47px;
+    height: 44px;
     color: #495573;
     background: #f1f3fa;
     position: sticky;
@@ -197,7 +201,8 @@
     border-bottom: 0;
 }
 #member-enrollment td {
-    height: 58px;
+    padding: 8px;
+    height: 53px;
 }
 #member-enrollment :is(td, th):nth-child(-n + 2),
 #member-enrollment :is(td, th):last-child {
@@ -223,36 +228,13 @@
     padding: 0 13px;
     border-radius: 6px;
 }
-#member-enrollment input[type='checkbox'] {
-    accent-color: #53589d;
-    width: 16px;
-    height: 16px;
-    cursor: pointer;
-    vertical-align: middle;
-}
 #member-enrollment td input[type='text'] {
     display: block;
-    width: calc(100% - 8px);
-    height: 40px;
-    border: 1px solid transparent;
-    background: transparent;
-    padding: 0 7px;
-    margin: 4px;
-    border-radius: 6px;
-    color: var(--ink);
+    width: 100%;
+    margin: 0;
+    scroll-margin: 6px;
     font: inherit;
-    outline: none;
 }
-#member-enrollment td input[type='text']:not(:read-only):hover {
-    border-color: #cdd3eb;
-    background: white;
-}
-#member-enrollment td input[type='text']:focus {
-    background: white;
-    border-color: #6665ab;
-    box-shadow: 0 0 0 2px #6258ac17;
-}
-#member-enrollment td input[aria-invalid='true'],
 #member-enrollment [role='combobox'][aria-invalid='true'] {
     border-color: #b4242d;
     background: #fff6f6;
@@ -261,10 +243,11 @@
     display: block;
     color: #b4242d;
     font-size: 12px;
-    padding: 0 9px 5px;
+    padding-top: 4px;
+    text-align: left;
 }
 #member-enrollment footer {
-    padding-top: 20px;
+    padding: 16px 52px 0 0;
 }
 #member-enrollment #enroll-status {
     margin-right: auto;
@@ -291,26 +274,6 @@
 }
 #member-enrollment .hint span {
     display: flex;
-}
-#member-enrollment dialog {
-    max-width: min(440px, 94vw);
-    border: 0;
-    border-radius: 16px;
-    padding: 24px;
-    color: var(--ink);
-    box-shadow: 0 15px 55px #14214a26;
-}
-#member-enrollment dialog::backdrop {
-    background: #12193260;
-}
-#member-enrollment h3 {
-    margin: 0;
-    font-size: 18px;
-}
-#member-enrollment dialog p {
-    line-height: 1.7;
-    margin: 12px 0 24px;
-    color: #56627c;
 }
 #enroll-notice {
     position: fixed;
@@ -379,8 +342,7 @@
 #member-enrollment
     button:is([data-act='import'], [data-act='check'], [data-act='confirm'], [data-act='edit'], [data-act='reset']):not(
         :disabled
-    ),
-#member-enrollment #enroll-options button:not(.red, .delete-action, .destructive) {
+    ) {
     background: var(--blue);
     color: white;
     border: 0;
@@ -393,8 +355,7 @@
         [data-act='confirm'],
         [data-act='edit'],
         [data-act='reset']
-    ):hover,
-#member-enrollment #enroll-options button:not(.red, .delete-action, .destructive):hover {
+    ):hover {
     filter: brightness(0.92);
     box-shadow: 0 3px 9px #364a8226;
 }
@@ -544,9 +505,6 @@
 }
 
 @media (max-width: 540px) {
-    #member-enrollment footer .actions {
-        padding-right: 44px;
-    }
     #member-enrollment .seg {
         max-width: 100%;
         flex-wrap: wrap;
@@ -578,5 +536,44 @@
     #member-enrollment .seg button {
         font-size: 12px;
         padding-inline: 5px;
+    }
+}
+
+#member-enrollment button[data-act='edit']:not(:disabled) {
+    background: white;
+    color: var(--admin-danger);
+    border: 1px solid var(--admin-neutral-border);
+    &:hover {
+        border-color: currentColor;
+        filter: none;
+    }
+}
+#member-enrollment button[data-act='edit']:not(:disabled) {
+    color: var(--admin-neutral-text);
+    &:hover {
+        color: var(--admin-button-hover);
+    }
+}
+#member-enrollment tr.chosen td {
+    background: #f5f3fc;
+}
+#member-enrollment .enroll-result {
+    color: #21755e;
+}
+#member-enrollment td input:read-only:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+    cursor: text;
+}
+#member-enrollment #enroll-status {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@media (max-height: 620px) {
+    #member-enrollment .sheet {
+        padding-block: 12px;
+    }
+    #member-enrollment :is(.member-import-header, .bar, .group) {
+        margin-bottom: 10px;
     }
 }

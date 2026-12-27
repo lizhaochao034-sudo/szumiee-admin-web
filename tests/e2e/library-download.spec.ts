@@ -1,4 +1,4 @@
-// 从三个资料入口下载固定版本，核对浏览器实际保存的文件与失败后的草稿。
+// V7 的资料详情与课程查找下载固定内容版本，保留异常正文及释放测试。
 import { readFile } from 'node:fs/promises';
 import { openCourseResources } from './courseResources';
 import { expect, test, type Page } from './isolatedTest';
@@ -24,11 +24,13 @@ const empty = { items: [], next_offset: null };
 
 async function openLookup(page: Page) {
     await openCourseResources(page);
-    const area = page.getByRole('region', { name: '查找资料库文件' });
-
-    await area.getByLabel('资料关键词').fill(file['title']);
-    await area.getByRole('button', { name: '搜索资料' }).click();
-    return { area, button: area.getByRole('button', { name: '下载 ' + file['title'] }) };
+    await page.getByRole('button', { name: '从资料库选取' }).click();
+    const picker = page.getByRole('dialog');
+    await picker.getByLabel('搜索资料名称').fill(file['title']);
+    await picker.getByRole('checkbox', { name: file['title'] }).check();
+    await picker.getByRole('button', { name: '关联所选资料' }).click();
+    const area = page.locator('.course-resources');
+    return { area, button: area.getByRole('link', { name: file['filename'] }) };
 }
 
 async function openDownload(page: Page, source: string, selected = file) {
@@ -49,35 +51,19 @@ async function openDownload(page: Page, source: string, selected = file) {
     await page.route('**/api/auth/library/folders?*', (route) => route.fulfill({ json: empty }));
     await page.route(path, (route) => route.fulfill({ json: { ...selected, references: [], course_usages: [] } }));
     await page.goto('/documents');
-    if (source === '资料详情') {
-        await page.getByRole('button', { name: file['title'], exact: true }).click();
-        const area = page.getByRole('dialog', { name: '资料详情' });
-
-        return { area, button: area.getByRole('button', { name: '下载文件' }) };
-    }
-
-    // 归档记录只提供历史文件名和版本，不能套用当前文件大小。
-    const { file_id, title, filename, content_version } = file;
-    const item = { file_id, title, filename, content_version, route_id: 'r1', route_name: '历史路线' };
-
-    await page.route('**/api/auth/library/route-archives?*', (route) =>
-        route.fulfill({ json: { items: [item], next_offset: null, partial: false } }),
-    );
-    await page.getByRole('button', { name: '路线归档资料' }).click();
-    const area = page.getByRole('dialog', { name: '路线归档资料' });
-
-    return { area, button: area.getByRole('button', { name: '下载此版本' }) };
+    await page.getByRole('row').filter({ hasText: file.title }).getByText('详情').click();
+    const area = page.getByRole('dialog', { name: '资料详情' });
+    return { area, button: area.getByRole('button', { name: '下载文件' }) };
 }
-
 const failures = [
     ['资料详情', '等长错误页'],
-    ['路线归档', '等长错误页'],
+    ['资料详情', '网络中断'],
     ['课程查找', '等长错误页'],
     ['资料详情', '截断内容'],
     ['课程查找', '截断内容'],
-    ['路线归档', '空文件'],
-    ['路线归档', '缺失附件头'],
-    ['路线归档', '错版文件名'],
+    ['资料详情', '空文件'],
+    ['资料详情', '缺失附件头'],
+    ['资料详情', '错版文件名'],
     ['资料详情', '部分响应'],
     ['课程查找', '网络中断'],
     ['资料详情', '版本不存在'],
@@ -149,7 +135,7 @@ for (const [source, failure] of failures) {
 }
 
 // 在浏览器里真实消费第一段正文，再模拟下一段读取失败。后续请求恢复原始响应流。
-test('正文中断时归档下载不保存半份文件，重试仍锁定原版', async ({ page }) => {
+test('正文中断时详情下载不保存半份文件，重试仍锁定原版', async ({ page }) => {
     const saved: string[] = [];
     let reads = 0;
 
@@ -163,7 +149,7 @@ test('正文中断时归档下载不保存半份文件，重试仍锁定原版',
             body: data,
         });
     });
-    const { area, button } = await openDownload(page, '路线归档');
+    const { area, button } = await openDownload(page, '资料详情');
 
     await page.evaluate(() => {
         const original = window.fetch;
@@ -197,7 +183,7 @@ test('正文中断时归档下载不保存半份文件，重试仍锁定原版',
     await expect(area.getByRole('alert')).toBeHidden();
 });
 
-async function openImageEditor(page: Page, failure?: string) {
+async function openImageDetail(page: Page, failure?: string) {
     const png = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
         'base64',
@@ -223,32 +209,21 @@ async function openImageEditor(page: Page, failure?: string) {
 
         return route.fulfill({ headers, contentType: 'image/png', body });
     });
-    const { area } = await openDownload(page, '资料详情', selected);
-
-    await area.getByRole('button', { name: '编辑资料' }).click();
-    const editor = page.getByRole('dialog', { name: '编辑资料' });
-    const title = editor.getByLabel('文件标题');
-
-    await title.fill('未保存的标题');
-    await editor.getByText('高级操作', { exact: true }).click();
-    const preview = editor.getByRole('button', { name: '预览图片' });
-    const image = editor.getByRole('img', { name: file['title'] + ' 预览' });
-
-    return { editor, title, preview, image, selected, reads, writes, downloads };
+    const { area: editor } = await openDownload(page, '资料详情', selected);
+    const preview = editor.getByRole('button', { name: /刷新/ });
+    const image = editor.getByRole('img', { name: file.title + ' 预览' });
+    return { editor, preview, image, selected, reads, writes, downloads };
 }
 
 for (const failure of ['等长损坏', '错版']) {
-    test('图片预览拒绝' + failure + '内容，重试成功且保留未保存标题', async ({ page }) => {
-        const { editor, title, preview, image, reads, writes, downloads } = await openImageEditor(page, failure);
-
-        await preview.click();
+    test('图片预览拒绝' + failure + '内容，详情刷新后恢复', async ({ page }) => {
+        const { editor, preview, image, reads, writes, downloads } = await openImageDetail(page, failure);
         await expect(editor.getByRole('alert')).toContainText('预览');
         await expect(image).toHaveCount(0);
         expect(reads).toEqual(['2']);
         await preview.click();
         await expect(image).toHaveJSProperty('naturalWidth', 1);
         await expect(editor.getByRole('alert')).toBeHidden();
-        await expect(title).toHaveValue('未保存的标题');
         expect({ reads, writes, downloads }).toEqual({ reads: ['2', '2'], writes: [], downloads: [] });
     });
 }
@@ -259,11 +234,12 @@ async function leaveLibrary(page: Page) {
         history.pushState({}, '', '/login');
         dispatchEvent(new PopStateEvent('popstate'));
     });
-    await expect(page.getByRole('dialog', { name: '编辑资料' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: '资料详情' })).toHaveCount(0);
 }
 
 test('图片正文请求在途时离开资料库会取消读取', async ({ page }) => {
-    const { preview, writes, downloads } = await openImageEditor(page);
+    const { preview, image, writes, downloads } = await openImageDetail(page);
+    await expect(image).toHaveJSProperty('naturalWidth', 1);
     const pending = Promise.withResolvers<void>();
     const content = path + '/content?*';
 
@@ -291,7 +267,8 @@ test('图片正文请求在途时离开资料库会取消读取', async ({ page 
 });
 
 test('图片解码期间离开资料库会释放临时地址', async ({ page }) => {
-    const { preview, reads, writes, downloads } = await openImageEditor(page);
+    const { preview, image, reads, writes, downloads } = await openImageDetail(page);
+    await expect(image).toHaveJSProperty('naturalWidth', 1);
     const probe = await page.evaluateHandle(() => {
         const decode = HTMLImageElement.prototype.decode;
         const state = { url: '', resume: () => {} };
@@ -324,23 +301,18 @@ test('图片解码期间离开资料库会释放临时地址', async ({ page }) 
         await probe.evaluate((state) => state.resume());
     }
     expect(await readable()).toBe(false);
-    expect({ reads, writes, downloads }).toEqual({ reads: ['2'], writes: [], downloads: [] });
+    expect({ reads, writes, downloads }).toEqual({ reads: ['2', '2'], writes: [], downloads: [] });
 });
 
 test('图片预览回读新版后移除旧图，再次预览使用新正文版本', async ({ page }) => {
-    const { editor, title, preview, image, selected, reads, writes, downloads } = await openImageEditor(page);
-
-    await preview.click();
+    const { editor, preview, image, selected, reads, writes, downloads } = await openImageDetail(page);
     await expect(image).toHaveJSProperty('naturalWidth', 1);
     const oldUrl = await image.getAttribute('src');
 
     Object.assign(selected, { version: 8, content_version: 3, filename: '第三版.png' });
-    await editor.getByRole('button', { name: '重新读取详情' }).click();
-    await expect(editor.getByText(/内容 v3/)).toBeVisible();
-    await expect(image).toHaveCount(0);
     await preview.click();
+    await expect(editor.getByText('V3', { exact: true })).toBeVisible();
     await expect(image).toHaveJSProperty('naturalWidth', 1);
     expect(await image.getAttribute('src')).not.toBe(oldUrl);
-    await expect(title).toHaveValue('未保存的标题');
     expect({ reads, writes, downloads }).toEqual({ reads: ['2', '3'], writes: [], downloads: [] });
 });

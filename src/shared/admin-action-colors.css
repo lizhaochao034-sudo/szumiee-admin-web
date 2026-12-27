@@ -402,3 +402,72 @@ main[data-page-width]
     color: var(--admin-focus);
     border-color: var(--admin-focus);
 }
+
+body:has(main[data-v17]) :is(main[data-v17], .ant-modal-root, .ant-drawer-body, .roster-filter) {
+    .ant-btn:focus-visible {
+        outline: 2px solid var(--admin-field-focus);
+        outline-offset: 2px;
+    }
+    .ant-btn-default:not(
+        :disabled,
+        [aria-disabled='true'],
+        .ant-btn-loading,
+        .ant-btn-dangerous,
+        .admin-remove-solid,
+        [aria-pressed='true'],
+        [data-admin-remove='true'],
+        .ant-btn-icon-only,
+        [data-learning-primary]
+    ) {
+        color: var(--admin-neutral-text);
+        border-color: var(--admin-neutral-border);
+        background: white;
+        &:is(:hover, :focus-visible) {
+            border-color: var(--admin-button-hover);
+            color: var(--admin-button-hover);
+        }
+    }
+    .ant-btn-primary:not(
+        :disabled,
+        [aria-disabled='true'],
+        .ant-btn-dangerous,
+        .admin-remove-solid,
+        [data-admin-remove='true']
+    ) {
+        background: var(--admin-action-gradient);
+        border-color: transparent;
+        color: white;
+        font-weight: 600;
+        &:hover:not(.ant-btn-loading) {
+            filter: brightness(0.94);
+        }
+    }
+    button:is(.ant-btn-dangerous, .admin-remove-solid, [data-admin-remove='true']):not(
+            :disabled,
+            [aria-disabled='true']
+        ) {
+        color: var(--admin-danger) !important;
+        box-shadow: none;
+        &:not(.ant-btn-text, .ant-btn-link, .department-remove, .ant-btn-icon-only) {
+            background: white !important;
+            border-color: var(--admin-neutral-border) !important;
+            &:is(:hover, :focus-visible) {
+                border-color: var(--admin-danger) !important;
+            }
+        }
+    }
+    .ant-btn:not(.ant-btn-link, .ant-btn-text, .ant-btn-icon-only):disabled {
+        color: #81798d;
+        border-color: #e6e1ec;
+        background: #f1eff6;
+        box-shadow: none;
+        cursor: not-allowed;
+    }
+    .roster-table .ant-btn-link {
+        line-height: 20px;
+        font-size: 14px;
+        padding: 4px;
+        min-height: 32px;
+        height: auto;
+    }
+}

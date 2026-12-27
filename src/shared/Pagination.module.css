@@ -58,3 +58,18 @@
     outline: 2px solid #634391;
     outline-offset: 1px;
 }
+
+:global(main[data-v17]) .pagination,
+:global(body:has(main[data-v17]) .ant-modal-body) .pagination {
+    gap: 8px;
+    button {
+        min-width: 32px;
+        min-height: 32px;
+        border-radius: 9px;
+        font-size: 14px;
+    }
+    button[aria-current='page'],
+    button[aria-current='page']:hover {
+        background: var(--admin-action-gradient);
+    }
+}

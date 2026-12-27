@@ -102,6 +102,7 @@ CREATE TRIGGER admin_account_version BEFORE UPDATE ON zg.admin_account
         PASSWORD_RESET_ENABLED='true',
         PASSWORD_RESET_DATABASE_URL=link.replace('regression_owner@','password_reset_writer@'),
         ADMIN_MEMBER_ACCOUNT_IMPORT_ENABLED='true',
+        ADMIN_MEMBER_WRITE_ENABLED='true',ADMIN_MEMBER_WRITE_DATABASE_URL=link,
         ADMIN_MEMBER_ACCOUNT_IMPORT_DATABASE_URL=link.replace('regression_owner@','member_account_import_writer@'))
     from app.main import app
     app.state.settings=Settings(_env_file=None)
@@ -161,120 +162,131 @@ test('共享认证真实 API：开户、多页筛选、头像与 P01 首次改�
         expect(me.status()).toBe(200);
         expect(await me.json()).toMatchObject({
             role: 'super_admin',
-            write_capabilities: { password_reset_admin: true },
+            write_capabilities: {
+                password_reset_admin: true,
+                password_reset_member: true,
+                member_write: true,
+                business_admin: true,
+            },
         });
         const directory = await page.request.get(target + '/api/auth/members?limit=1&offset=0');
         expect(directory.status()).toBe(200);
         await page.goto('/people/members');
         await page.getByRole('button', { name: '生成账号' }).click();
-        const lines = Array.from({ length: 22 }, (_, index) =>
-            ['学员' + index, index < 21 ? '甲校' : '乙校', '工程', '2026', String(index + 1).padStart(4, '0')].join(
-                '\t',
-            ),
-        );
-        await expect(page.getByRole('button', { name: '预览名单' })).toBeDisabled();
-        await page.getByRole('button', { name: '查看名单模板' }).click();
-        const template = page.getByRole('dialog', { name: '名单模板' });
-
-        await expect(template.getByRole('columnheader', { name: '学号' })).toBeVisible();
-        const downloadPromise = page.waitForEvent('download');
-        await template.getByRole('link', { name: '下载名单模板' }).click();
-        const download = await downloadPromise;
-
-        expect(download.suggestedFilename()).toBe('成员名单模板.tsv');
+        const action = (id: string) => page.locator('[data-act="' + id + '"]').first();
+        const cell = (line: number, header: string) => page.getByLabel('第' + line + '行' + header, { exact: true });
+        const confirmations: number[] = [];
+        page.on('response', (r) => {
+            if (
+                new URL(r.url()).pathname.endsWith('/member-account-imports/confirm') &&
+                r.request().method() === 'POST'
+            )
+                confirmations.push(r.status());
+        });
         const { readFile } = await import('node:fs/promises');
-        expect(await readFile((await download.path())!, 'utf8')).toBe(
-            '示例姓名\t示例院校\t示例专业\t2026级\t0001\tdemo01\n',
-        );
-        await page.keyboard.press('Escape');
-        const box = page.getByLabel('开户名单');
-        await box.fill(lines[0] + '\n' + lines[0]);
-        await page.getByRole('button', { name: '预览名单' }).click();
-        await expect(page.getByRole('button', { name: '确认开户' })).toBeDisabled();
-        await page.getByRole('button', { name: '上一步' }).click();
-        const [fileChooser] = await Promise.all([
-            page.waitForEvent('filechooser'),
-            page.getByRole('button', { name: /选择文件$/ }).click(),
-        ]);
-        const contents = [...lines, '\t乙校\t工程\t2026\t9999'].join('\r\n');
-
-        await fileChooser.setFiles({ name: '隔离名单.tsv', mimeType: 'text/plain', buffer: Buffer.from(contents) });
-        await expect(page.getByText('已读取 隔离名单.tsv')).toBeVisible();
-        await expect(box).toHaveValue(contents.replaceAll('\r\n', '\n'));
-        await page.getByRole('button', { name: '预览名单' }).click();
-        const confirmation = page.getByRole('button', { name: '确认开户' });
-        const nameInput = page.getByLabel('第 23 行姓名');
-        const summary = page.getByRole('status').filter({ hasText: /共 23 行/ });
-
-        await expect(summary).toHaveText(/通过 22 行 · 异常 1 行 · 待校验 0 行/);
-        await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
-        await expect(nameInput).toHaveAccessibleDescription('内容为空或格式无效');
-        await expect(page.getByLabel('第 23 行学号')).not.toHaveAttribute('aria-invalid', 'true');
-        await nameInput.fill('待处理样例');
-        await expect(summary).toHaveText(/通过 0 行 · 异常 0 行 · 待校验 23 行/);
-        await expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
-        await expect(confirmation).toBeDisabled();
-        await nameInput.clear();
-        await page.getByRole('button', { name: '重新校验' }).click();
-        await expect(summary).toHaveText(/通过 22 行 · 异常 1 行 · 待校验 0 行/);
-        await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
-        await confirmation.click();
-        const review = page.getByRole('dialog', { name: '核对账号生成名单' });
-        const submit = review.getByRole('button', { name: /确认生成\s*22\s*个账号/ });
-        const accounts = review.getByRole('table', { name: '待生成账号' });
-
-        await expect(review).toContainText('生成 22 个成员账号，跳过 1 行');
-        await expect(accounts.getByRole('row')).toHaveCount(23);
-        await expect(accounts.getByRole('row', { name: /0001.*学员0.*待生成/ })).toBeVisible();
-        await expect(review.getByRole('region', { name: '本次跳过' })).toContainText('学号 9999');
-        await expect(submit).toBeDisabled();
-        await review.getByRole('checkbox', { name: /确认跳过异常行/ }).check();
-        await review.getByRole('button', { name: '返回修改' }).click();
-        await expect(summary).toHaveText(/通过 22 行 · 异常 1 行/);
-        await confirmation.click();
-        await expect(submit).toBeDisabled();
-        await review.getByRole('checkbox', { name: /确认跳过异常行/ }).check();
-        await submit.click();
-        await expect(page.getByText(/开户回执/)).toBeVisible({ timeout: 30000 });
-        await expect(page.getByRole('columnheader', { name: '预览行号' })).toBeVisible();
-        await expect(page.getByRole('row', { name: /^22 0022 已创建/ })).toBeVisible();
-        await page.getByRole('button', { name: '修正跳过的行' }).click();
-        await expect(page.getByLabel('第 1 行学号')).toHaveValue('9999');
-        await page.getByRole('button', { name: /返回协会成员管理/ }).click();
-        const rows = page.locator('.member-list-card tbody tr[data-row-key]');
+        const gettingTemplate = page.waitForEvent('download');
+        await action('template').click();
+        const template = await gettingTemplate;
+        expect(template.suggestedFilename()).toBe('成员名单模板.xlsx');
+        const bytes = await readFile(await template.path());
+        expect(bytes.subarray(0, 2).toString()).toBe('PK');
+        for (const name of ['姓名', '账号', '学校', '年级', '专业']) expect(bytes.toString()).toContain(name);
+        for (let i = 0; i < 22; i++) {
+            if (i >= 5) await action('add').click();
+            const fields = ['学员' + i, String(i + 1).padStart(4, '0'), i < 21 ? '甲校' : '乙校', '2026', '工程'];
+            for (const [j, v] of fields.entries()) await page.locator('#entry-' + i + '-' + j).fill(v);
+        }
+        await cell(2, '账号').fill('0001');
+        await action('check').click();
+        await expect(cell(2, '账号')).toHaveAttribute('aria-invalid', 'true');
+        await expect(cell(2, '账号')).toHaveAccessibleDescription('与第 1 行重复');
+        await expect(action('confirm')).toHaveCount(0);
+        await cell(2, '账号').fill('0002');
+        const exporting = page.waitForEvent('download');
+        await action('export').click();
+        const book = await exporting;
+        expect(book.suggestedFilename()).toBe('成员名单.xlsx');
+        await page.locator('#member-enrollment input[type=file]').setInputFiles({
+            name: '隔离名单.xlsx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            buffer: await readFile(await book.path()),
+        });
+        await page.getByRole('dialog', { name: '导入成员名单' }).getByText('覆盖', { exact: true }).click();
+        await expect(cell(1, '账号')).toHaveValue('0001');
+        await expect(cell(22, '账号')).toHaveValue('0022');
+        await action('add').click();
+        await cell(23, '账号').fill('9999');
+        await action('check').click();
+        const missing = cell(23, '姓名');
+        await expect(missing).toHaveAttribute('aria-invalid', 'true');
+        await expect(missing).toHaveAccessibleDescription('请填写姓名');
+        await expect(cell(23, '账号')).not.toHaveAttribute('aria-invalid', 'true');
+        await expect(action('confirm')).toHaveCount(0);
+        await missing.fill('待处理样例');
+        await expect(missing).not.toHaveAttribute('aria-invalid', 'true');
+        await missing.clear();
+        await action('check').click();
+        await expect(missing).toHaveAttribute('aria-invalid', 'true');
+        await page.getByLabel('删除第23行').click();
+        await page.getByRole('dialog', { name: '删除名单行' }).getByText('确认删除').click();
+        await expect(missing).toHaveCount(0);
+        const summary = page.locator('#enroll-status');
+        await action('check').click();
+        await expect(summary).toContainText('共 22 人，校验通过');
+        await expect(page.getByText('已通过', { exact: true })).toHaveCount(22);
+        await action('edit').click();
+        await expect(action('confirm')).toHaveCount(0);
+        await action('check').click();
+        await expect(action('confirm')).toBeEnabled();
+        expect(confirmations).toHaveLength(0);
+        await action('confirm').click();
+        await expect(page.getByRole('heading', { name: '开户回执' })).toBeVisible({ timeout: 30000 });
+        expect(confirmations).toHaveLength(1);
+        expect(confirmations[0]).toBeGreaterThanOrEqual(200);
+        expect(confirmations[0]).toBeLessThan(300);
+        await expect(summary).toContainText('已生成 22 个账号');
+        await expect(page.locator('.receipt p + p')).toHaveCount(22);
+        await expect(page.getByText('已生成', { exact: true })).toHaveCount(22);
+        await action('back').click();
+        const rows = page.locator('.member-grid tbody tr:has(td button)');
         await expect(rows).toHaveCount(20);
         const screenshot = process.env['BATCH2_MEMBER_SCREENSHOT'];
         if (screenshot) await page.screenshot({ path: screenshot, animations: 'disabled' });
-        await page.getByRole('button', { name: '年级筛选' }).click();
-        await expect(page.getByRole('combobox', { name: '年级筛选' })).toBeVisible();
-        await page.getByRole('button', { name: '年级筛选' }).click();
-        const filterButton = page.getByRole('button', { name: '学校筛选' });
-        await filterButton.click();
-        const filter = page.getByRole('combobox', { name: '学校筛选' });
-        await filter.fill('甲校');
-        await filter.press('Enter');
-        await expect(filterButton).toHaveAttribute('aria-pressed', 'true');
-        await filterButton.click();
+        await page.getByRole('button', { name: '筛选年级' }).click();
+        await expect(page.getByRole('button', { name: '年级筛选选项' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: '筛选学校' }).click();
+        await page.getByRole('button', { name: '学校筛选选项' }).click();
+        const filter = page.getByRole('group', { name: '学校筛选面板' });
+        await filter.getByRole('checkbox', { name: '甲校', exact: true }).check();
+        await filter.getByRole('button', { name: '确定' }).click();
+        await expect(page.getByRole('group', { name: '当前筛选条件' })).toContainText('学校：甲校');
         await expect(rows).toHaveCount(20);
         await page.getByRole('button', { name: '下一页' }).click();
         await expect(rows).toHaveCount(1);
         await expect(rows).toContainText('甲校');
         await expect(page.locator('.member-list-count')).toHaveText('筛选结果 21 人');
-        await rows.getByRole('button', { name: '重置密码', exact: true }).click();
-        await expect(page.getByRole('dialog')).toHaveAccessibleName('确认重置密码');
+        const detail = page.getByRole('dialog', { name: '成员详情' });
+        await rows.getByRole('button', { name: '查看详情' }).click();
+        await detail.getByRole('button', { name: '编辑资料' }).click();
+        await page.getByRole('dialog').getByRole('button', { name: '重置密码', exact: true }).click();
+        await expect(page.getByRole('dialog', { name: '确认重置密码' })).toBeVisible();
         await page.getByRole('button', { name: '确认重置' }).click();
         await expect(page.getByText(/^\d{6}$/)).toBeVisible();
         await page.getByRole('button', { name: /^完\s*成$/ }).click();
         await expect(page.getByText(/^\d{6}$/)).toHaveCount(0);
-        const search = page.getByRole('searchbox', { name: '搜索姓名或账号' });
+        const search = page.getByLabel('搜索姓名、账号', { exact: true });
         await search.fill('学员21');
         await search.press('Enter');
         await expect(rows).toHaveCount(0);
         await page.getByRole('button', { name: '清空筛选' }).click();
         await expect(search).toHaveValue('');
-        await expect(filterButton).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByRole('group', { name: '当前筛选条件' })).toHaveCount(0);
         await expect(rows).toHaveCount(20);
-        const memberId = await rows.first().getAttribute('data-row-key');
+        await rows.first().getByRole('button', { name: '查看详情' }).click();
+        const link = detail.getByRole('link', { name: '查看学习详情' });
+        await expect(link).toBeVisible();
+        const memberId = decodeURIComponent((await link.getAttribute('href'))!.split('/').pop()!);
         const learningPath = '/api/auth/learning/progress/students/' + encodeURIComponent(memberId!);
         await page.route('**' + learningPath, (route) =>
             route.fulfill({
@@ -288,7 +300,7 @@ test('共享认证真实 API：开户、多页筛选、头像与 P01 首次改�
             }),
         );
         const learning = page.waitForResponse((response) => new URL(response.url()).pathname === learningPath);
-        await rows.first().getByRole('link', { name: '学习详情' }).click();
+        await link.click();
         expect((await learning).ok()).toBeTruthy();
         await expect(page.getByRole('heading', { name: '学员学习详情' })).toBeVisible();
         await expect(page.getByText('合成测试学员')).toBeVisible();

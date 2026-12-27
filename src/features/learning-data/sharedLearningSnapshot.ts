@@ -1,7 +1,7 @@
 /**
  * @fileoverview 将共享学习 API 的摘要和详情转换为课程库及路线看板使用的数据记录。
  *
- * 共享库没有固定课程版本：课程详情直接放进 databaseContent，versions 保持为空；
+ * 共享课有固定版本时按其 ID 单独读取快照。课程详情直接放进 databaseContent，versions 保持为空；
  * 路线引用统一使用版本号 0 表示当前内容。服务端状态原样写入 databaseStatus，
  * 只有 disabled 额外写入 status，供课程库筛选可用课程。
  */
@@ -14,7 +14,7 @@ import {
     type SharedRoute,
     type SharedRouteDetail,
 } from './sharedCourseRepository';
-import { readCourseVersion } from './sharedCourseVersions';
+import { listCourseVersions } from './sharedCourseVersions';
 import { sharedRoutePublication, type SharedRouteRelease } from './sharedRoutePublication';
 import { STAGE_LEVELS, type CourseRecord, type RouteContent, type RouteRecord } from './types';
 
@@ -46,7 +46,7 @@ async function readDirectory<T>(
 /**
  * 将共享课程详情转换为学习组件的课程模型。
  *
- * 共享库不提供固定版本，内容写入 databaseContent 且 versions 留空，draft 恒为 null；
+ * 课程内容写入 databaseContent 且 versions 留空，draft 恒为 null；
  * 只有 disabled 会同步到 status，其余状态仅保留在 databaseStatus。
  * 章节与任务的 no 是界面排序位置，displayNo 保留服务端展示编号，描述缺失时补空字符串。
  * 任务的 requirement 为 null 时原样保留，供界面展示尚未设置的状态。
@@ -67,7 +67,12 @@ export function mapCourse(course: SharedCourseDetail): CourseRecord {
             level: course.level ?? undefined,
             cohort_ids: course.periods,
             material_notes: course['material_notes'] ?? undefined,
-            materials: course.materials.map(({ name, url }) => ({ name, url })),
+            materials: course.materials.map(({ name, url, library_file_id, library_content_version }) => ({
+                name,
+                url,
+                library_file_id,
+                library_content_version,
+            })),
             chapters: course.chapters.map((chapter, index) => ({
                 chapter_id: chapter.chapter_id,
                 name: chapter.name,
@@ -99,22 +104,6 @@ export function mapCourse(course: SharedCourseDetail): CourseRecord {
  */
 export async function loadSharedCourse(courseId: string, signal = new AbortController().signal): Promise<CourseRecord> {
     return mapCourse(await source.getCourse(courseId, signal));
-}
-
-// 读取一份课程正文。固定版本必须在版本接口校验归属，任何读取错误原样交给页面。
-// @param courseId 共享课程 ID。
-// @param versionId 固定的发布版本 ID，空值读取当前草稿。
-// @param signal 调用方的取消信号。
-// @param loadDraft 路线既有的草稿加载器，省略时读取共享课程草稿。
-// @returns 含章节、任务和资料的课程记录。
-// @throws 读取失败或固定版本归属错配。
-export function readSharedCourseDetail(
-    courseId: string,
-    versionId: string | undefined,
-    signal: AbortSignal,
-    loadDraft: (id: string, signal: AbortSignal) => Promise<CourseRecord> = loadSharedCourse,
-): Promise<CourseRecord> {
-    return versionId ? readCourseVersion(courseId, versionId, signal).then(mapCourse) : loadDraft(courseId, signal);
 }
 
 /**
@@ -184,7 +173,7 @@ export function loadSharedCourseDirectory(signal: AbortSignal): Promise<SharedCo
  */
 export async function loadSharedRouteReferences(signal: AbortSignal): Promise<RouteRecord[]> {
     const routes = (await readDirectory(source.listRoutes, signal)).filter(
-        (route) => route.route_id !== exampleRouteId,
+        (route) => route.route_id !== exampleRouteId && route.status !== 'archived',
     );
     const records: RouteRecord[] = [];
     for (const { route_id, period } of routes) {
@@ -286,6 +275,7 @@ export async function readRouteCourseDirectory(_key: string, signal: AbortSignal
     return (await loadSharedCourseDirectory(signal)).map(mapRouteCourseSummary);
 }
 
+// 将路线中的课程摘要转换为工作区引用。
 export function mapRouteCourseSummary(course: SharedCourse): CourseRecord {
     return {
         course_id: course.course_id,
@@ -294,6 +284,8 @@ export function mapRouteCourseSummary(course: SharedCourse): CourseRecord {
         status: course.status === 'disabled' ? 'disabled' : undefined,
         databaseStatus: course.status,
         databaseContent: { name: course.name, description: course.description ?? '', chapters: [] },
+        catalogCounts: { chapters: course.chapter_count },
+        availableNumber: course.latest_version_number,
     };
 }
 
@@ -307,7 +299,38 @@ export function mapRouteCourseSummary(course: SharedCourse): CourseRecord {
  * @param persistedStageIds 保存时传入已有阶段的 ID 集合，新阶段交由服务端分配 ID。
  * @returns 符合共享路线接口契约的请求体。
  */
-function routePayload(content: RouteContent, persistedStageIds?: ReadonlySet<string>) {
+// 仅由本路线的创建或保存触发。更新可用课程的引用，停用项保留原绑定，不改发布快照。
+async function latestRoutePayload(content: RouteContent, persistedStageIds?: ReadonlySet<string>) {
+    const ids = new Set(content.stages.flatMap((stage) => stage.courses.map((item) => item.course_id)));
+    const latest = new Map<string, string>();
+    if (ids.size) {
+        const controller = new AbortController();
+        try {
+            const queue = (await loadSharedCourseDirectory(controller.signal)).filter(
+                (item) => ids.has(item.course_id) && item.status === 'active' && item.latest_version_number != null,
+            );
+            async function next() {
+                while (queue.length && !controller.signal.aborted) {
+                    const item = queue.shift();
+                    if (!item) return;
+                    const versions = await listCourseVersions(item.course_id, controller.signal);
+                    const available = versions.find(
+                        (version) =>
+                            (!version.status || version.status === 'published') &&
+                            (!version.course_id || version.course_id === item.course_id),
+                    );
+                    if (!available?.version_id || available.version_number < (item.latest_version_number ?? 0))
+                        throw Error('课程内容已更新，请重试保存草稿。');
+                    latest.set(item.course_id, available.version_id);
+                }
+            }
+            await Promise.all(Array.from({ length: Math.min(4, queue.length) }, next));
+        } catch (error) {
+            controller.abort();
+            throw error;
+        }
+    }
+
     return {
         name: content.name,
         period: content.period,
@@ -318,7 +341,7 @@ function routePayload(content: RouteContent, persistedStageIds?: ReadonlySet<str
             courses: courses.map(({ course_id, prerequisite_id, sharedVersionId }) => ({
                 course_id,
                 prerequisite_id,
-                course_version_id: sharedVersionId,
+                course_version_id: latest.get(course_id) ?? sharedVersionId,
             })),
         })),
     };
@@ -339,7 +362,7 @@ export const sharedRouteDraft = {
      * @returns 持久化后的路线详情。
      * @throws 创建失败或响应不完整时抛出接口错误。
      */
-    create: async (content: RouteContent) => mapRoute(await source.createRoute(routePayload(content))),
+    create: async (content: RouteContent) => mapRoute(await source.createRoute(await latestRoutePayload(content))),
     /**
      * 保存既有草稿，以编辑开始时的更新时间检测并发写入。
      *
@@ -357,7 +380,10 @@ export const sharedRouteDraft = {
         content: RouteContent,
         expectedUpdatedAt: string,
         persistedStageIds: ReadonlySet<string>,
-    ) => mapRoute(await source.saveRouteDraft(id, routePayload(content, persistedStageIds), expectedUpdatedAt)),
+    ) =>
+        mapRoute(
+            await source.saveRouteDraft(id, await latestRoutePayload(content, persistedStageIds), expectedUpdatedAt),
+        ),
 };
 
 // 仅排除联调样例，真实路线可以同名。

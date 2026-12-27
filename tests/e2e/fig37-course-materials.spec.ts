@@ -1,5 +1,6 @@
 // 用独占 PostgreSQL 和真实管理 API 回归课程资源的草稿和发布流程。
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { readIsolatedCourse, saveIsolatedCourse } from './liveCourse';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -11,10 +12,12 @@ sys.path.insert(0,'tests')
 from postgres_fixture import run_isolated,migrate_auth,ROOT
 from shared_course_create import SCHEMA,password_hasher
 from shared_assignment_write import ASSIGNMENTS
-import uvicorn
+from shared_route_draft import ROUTE_SCHEMA
+import uvicorn, threading
 
 def run(db):
-    db.execute(SCHEMA + ASSIGNMENTS)
+    # 保存前读取真实路线引用。复用空路线表，课程由作业测试数据提供，避免重复插入。
+    db.execute(SCHEMA + ASSIGNMENTS + ROUTE_SCHEMA.partition('INSERT INTO zg.course (')[0])
     db.execute(
         'CREATE TABLE zg.todo(task_id text); CREATE TABLE zg.task_progress(course_id '
         'text,chapter_id text,task_id text);')
@@ -23,6 +26,7 @@ def run(db):
     db.execute((ROOT/'migrations/shared/admin_library_folders.sql').read_text())
     db.execute((ROOT/'migrations/shared/admin_library.sql').read_text())
     db.execute((ROOT/'migrations/shared/admin_course_library_material.sql').read_text())
+    db.execute((ROOT/'migrations/shared/admin_course_material_notes.sql').read_text())
     db.execute((ROOT/'migrations/shared/admin_chapter_description.sql').read_text())
     db.execute((ROOT/'migrations/shared/admin_chapter_reference_links.sql').read_text())
     db.execute((ROOT/'migrations/shared/admin_chapter_library_material.sql').read_text())
@@ -55,7 +59,12 @@ def run(db):
     from app.main import app
     sock=socket.socket();sock.bind(('127.0.0.1',0));sock.listen(128)
     print('FIG37_PORT='+str(sock.getsockname()[1]),flush=True)
-    uvicorn.Server(uvicorn.Config(app,log_level='error')).run(sockets=[sock])
+    server = uvicorn.Server(uvicorn.Config(app, log_level='error'))
+    def stop():
+        sys.stdin.read()
+        server.should_exit = True
+    threading.Thread(target=stop, daemon=True).start()
+    server.run(sockets=[sock])
 run_isolated(run)`;
 let backend: ChildProcess;
 let base: string;
@@ -81,8 +90,9 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
     if (backend?.pid && backend.exitCode === null && backend.signalCode === null) {
         const closed = once(backend, 'close');
-        backend.kill('SIGTERM');
-        await closed;
+        // 通过管道通知服务退出，确保一次性测试库的 finally 有机会执行。
+        backend.stdin!.end();
+        expect(await closed).toEqual([0, null]);
     }
 });
 
@@ -103,6 +113,7 @@ test.beforeEach(async ({ context }) => {
 });
 
 async function loginCourseAdmin(page: Page) {
+    page.setDefaultTimeout(7000);
     await page.goto('/login');
     const login = await page.evaluate(
         async () =>
@@ -145,195 +156,242 @@ test('图 3-38 个人设置保存头像和联系方式，刷新后回读', async
     expect(profile.avatar_file_id).toMatch(/^[a-f0-9-]{36}$/);
     await expect(page.getByText('资料已保存')).toBeVisible();
     const avatarPath = '/api/auth/library/files/' + profile.avatar_file_id + '/content';
-    const image = page.waitForResponse((response) => new URL(response.url()).pathname === avatarPath);
+    // 刷新前触发的图片请求可能随导航释放。直接验证新文档中显示的头像和同源回读的字节。
     await page.reload();
-    const avatar = await image;
-    expect(avatar.status()).toBe(200);
-    expect(await avatar.body()).toEqual(png);
+    const image = page.locator('img[src^="' + avatarPath + '"]').first();
+    await expect(image).toBeVisible();
+    await image.evaluate((el: HTMLImageElement) => el.decode());
+    const avatar = await image.evaluate(async (el: HTMLImageElement) => {
+        const response = await fetch(el.src, { cache: 'no-store' });
+        return { status: response.status, bytes: Array.from(new Uint8Array(await response.arrayBuffer())) };
+    });
+    expect(avatar.status).toBe(200);
+    expect(Buffer.from(avatar.bytes)).toEqual(png);
     await expect(name).toHaveValue('隔离设置管理员');
     await expect(contact).toHaveValue('profile@example.test');
     await expect(page.getByText('资料已保存')).toBeVisible();
     await page.screenshot({ path: info.outputPath('figure-3-38-live.png'), animations: 'disabled' });
 });
 
-test('图 3-36 从资料库上传并回读正式课程草稿附件', async ({ page }, info) => {
+test('图 3-36 资料管理单独上传，不在资料页改写课程草稿', async ({ page }, info) => {
     await loginCourseAdmin(page);
+    const writes: string[] = [];
+    page.on('request', (r) => {
+        if (r.method() !== 'GET' && r.url().includes('/learning/')) writes.push(r.url());
+    });
     await page.goto('/documents');
-    await page.getByRole('button', { name: '上传到目录' }).click();
-    const dialog = page.getByRole('dialog', { name: '新建资料' });
+    await page.getByText('上传文件', { exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '上传文件' });
     await dialog.getByLabel(/本机文件/).setInputFiles({
         name: 'library-course-binding.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from('isolated handout'),
     });
-    await dialog.getByRole('button', { name: '选择课程草稿（选填）' }).click();
-    await dialog.getByRole('combobox', { name: '关联课程草稿' }).selectOption('c');
-    await dialog.getByRole('button', { name: '保存资料' }).click();
-    await expect(page.getByText('上传成功，已绑定到课程草稿。')).toBeVisible();
+    await expect(dialog.getByText('关联课程草稿')).toHaveCount(0);
+    await dialog.getByText('确认上传').click();
+    await expect(dialog).toBeHidden();
 
     await page.reload();
     const row = page.getByRole('row').filter({ hasText: 'library-course-binding' });
     await row.getByRole('button', { name: '详情', exact: true }).click();
-    await page.getByRole('dialog', { name: '资料详情' }).getByRole('button', { name: '编辑资料' }).click();
-    const detail = page.getByRole('dialog', { name: '编辑资料' });
-    await page.getByText('高级操作', { exact: true }).click();
-
-    await expect(detail.getByText(/草稿 · 课程附件 · 内容 v1/)).toBeVisible();
-    await expect(detail.getByText('暂无可见引用')).toBeVisible();
-    await detail.getByRole('heading', { name: '课程资料使用记录' }).evaluate((heading) => {
-        heading.scrollIntoView({ block: 'center' });
-    });
-    await page.screenshot({ path: info.outputPath('figure-3-36-binding-readback.png'), animations: 'disabled' });
-
-    await page.goto('/learning/routes?view=courses&course=c');
-    await page.getByRole('button', { name: '编辑课程', exact: true }).click();
-    await page.getByText('课程资源设置', { exact: true }).click();
-    await expect(page.getByRole('link', { name: /library-course-binding/ })).toHaveAttribute(
-        'href',
-        /content_version=1$/,
-    );
-    await expect(page.getByText('原有文件 · 暂无可打开的链接')).toBeVisible();
+    const detail = page.getByRole('dialog', { name: '资料详情' });
+    await expect(detail.getByText('关联及使用情况')).toBeVisible();
+    await expect(detail.getByText('V1', { exact: true })).toBeVisible();
+    expect(writes).toEqual([]);
+    await page.screenshot({ path: info.outputPath('figure-3-36-library-detail.png'), animations: 'disabled' });
 });
 
-test('图 3-7 正式链接保存、刷新、发布与历史快照', async ({ page }) => {
-    test.setTimeout(90000);
-    await loginCourseAdmin(page);
-    await page.goto('/learning/routes?view=courses&course=c');
-    const openEditor = async () => {
-        await page.getByRole('button', { name: '编辑课程', exact: true }).click();
-        await page.getByText('课程资源设置', { exact: true }).click();
-    };
-    await openEditor();
-    const web = page.getByLabel('网课链接', { exact: true });
-    const disk = page.getByLabel('网盘链接', { exact: true });
-    const save = page.getByRole('button', { name: '保存草稿', exact: true });
-    const publish = page.getByRole('button', { name: '发布当前已保存草稿' });
-    const library = page.getByRole('region', { name: '查找资料库文件' });
-    await library.getByLabel('资料关键词').fill('隔离课程讲义');
-    await library.getByRole('button', { name: '搜索资料' }).click();
-    await expect(library).toContainText('内容 v1');
-    const bind = library.getByRole('button', { name: '绑定 隔离课程讲义', exact: true });
-    await bind.click();
-    await expect(bind).toBeDisabled();
-    await expect(save).toBeEnabled();
-    await expect(publish).toBeDisabled();
-    await page.getByRole('button', { name: '解除绑定 隔离课程讲义 v1', exact: true }).click();
-    await expect(bind).toBeEnabled();
-    await expect(save).toBeDisabled();
-    await web.fill('https://example.test/unsaved');
-    await library.getByRole('button', { name: '定位 隔离课程讲义' }).click();
-    const location = page.getByRole('dialog', { name: '资料位置' });
-    await expect(location).toContainText('资料库 / 课程资料 / 讲义目录');
-    await page.keyboard.press('Escape');
-    await expect(location).toBeHidden();
-    await expect(web).toHaveValue('https://example.test/unsaved');
-    await bind.click();
-    const request = page.waitForRequest((item) => new URL(item.url()).pathname.endsWith('/content'));
-    const download = page.waitForEvent('download');
-    await library.getByRole('button', { name: '下载 隔离课程讲义' }).click();
-    expect(new URL((await request).url()).searchParams.get('content_version')).toBe('1');
-    expect((await download).suggestedFilename()).toBe('lesson.txt');
-    expect(await readFile((await (await download).path())!, 'utf8')).toBe('abc');
-    await library.getByLabel('资料关键词').fill('不存在');
-    await library.getByRole('button', { name: '搜索资料' }).click();
-    await expect(library).toContainText('没有符合条件的资料');
-    await web.fill('ftp://example.test/lesson');
-    await expect(web).toHaveAttribute('aria-invalid', 'true');
-    await expect(save).toBeDisabled();
-    await web.fill('https://user:password@example.test/lesson');
-    await expect(save).toBeDisabled();
-    const upload = page.getByRole('region', { name: '上传本机 PDF' });
-    const choosePdf = upload.getByLabel('本机 PDF', { exact: true });
-    const uploadButton = upload.getByRole('button', { name: '上传到资料库' });
-    await choosePdf.setInputFiles({ name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invalid') });
-    await uploadButton.click();
-    await expect(upload.getByRole('alert')).toContainText('请选择 PDF 文件');
-    const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
-    await choosePdf.setInputFiles({ name: '课程讲义.pdf', mimeType: 'application/pdf', buffer: pdf });
-    await uploadButton.click();
-    await expect(upload.getByRole('status')).toContainText('已上传 课程讲义.pdf · 内容 v1');
-    await upload.getByRole('button', { name: '绑定此 PDF' }).click();
-    await web.fill('https://example.test/lesson');
-    await disk.fill('http://example.test/folder');
-    const points = page.getByRole('textbox', { name: '第 1 章要点' });
-    await points.fill('先配置编译器，再运行示例。');
-    const references = page.getByRole('region', { name: '本章参考资料' });
-    await references.getByRole('button', { name: '添加参考链接' }).click();
-    const addLink = page.getByRole('dialog', { name: '添加参考链接' });
-    await addLink.getByLabel('资料名称').fill('编译器手册');
-    await addLink.getByLabel('资料简介（选填）').fill('工具链安装步骤');
-    await addLink.getByLabel('链接地址').fill('ftp://example.test/manual');
-    await addLink.getByRole('button', { name: '确认链接' }).click();
-    await expect(addLink.getByRole('alert')).toContainText('HTTP 或 HTTPS');
-    await addLink.getByLabel('链接地址').fill('https://example.test/manual');
-    await addLink.getByRole('button', { name: '确认链接' }).click();
-    await expect(references.getByRole('link', { name: '编译器手册' })).toBeVisible();
-    await references.getByRole('button', { name: '修改 编译器手册' }).click();
-    const editLink = page.getByRole('dialog', { name: '修改参考链接' });
-    await editLink.getByLabel('资料名称').fill('编译器安装手册');
-    await editLink.getByRole('button', { name: '确认链接' }).click();
-    await expect(publish).toBeDisabled();
-    await save.click();
-    await expect(page.getByText('课程草稿已保存。')).toBeVisible();
-    await expect(publish).toBeEnabled();
-    await page.reload();
-    await openEditor();
-    await expect(web).toHaveValue('https://example.test/lesson');
-    await expect(disk).toHaveValue('http://example.test/folder');
-    await expect(points).toHaveValue('先配置编译器，再运行示例。');
-    await expect(references.getByRole('link', { name: '编译器安装手册' })).toHaveAttribute(
-        'href',
-        'https://example.test/manual',
-    );
-    await expect(page.getByRole('link', { name: '隔离课程讲义' })).toHaveAttribute('href', /content_version=1$/);
-    await expect(page.getByText('原有文件 · 暂无可打开的链接')).toBeVisible();
-    const archive = () =>
-        page.evaluate(async () => {
-            const path = '/api/auth/library/files/31313131-3131-4131-8131-313131313131?expected_version=1';
+const fileId = '31313131-3131-4131-8131-313131313131';
+const filesPath = '/api/auth/library/files';
+const filePath = filesPath + '/' + fileId;
+const pinnedUrl = filePath + '/content?content_version=1';
+const courseUrl = '/learning/routes?view=courses&course=c';
+const label = '资料名称（选填）';
+const description = '资料说明（选填）';
+const openEditor = (page: Page) => page.getByRole('button', { name: '编辑课程', exact: true }).click();
+const openChapter = (page: Page) => page.locator('.ce-chapters button').first().click();
+const resource = (page: Page, text: string) => page.locator('.course-resources li').filter({ hasText: text });
+const fileLink = (page: Page) => resource(page, 'lesson.txt').getByRole('link', { name: 'lesson.txt', exact: true });
+const archive = (page: Page, version: number) =>
+    page.evaluate(
+        async (path) => {
             const response = await fetch(path, { method: 'DELETE' });
             return { status: response.status, detail: (await response.json()).detail };
-        });
-    expect(await archive()).toEqual({ status: 409, detail: '资料仍被课程草稿引用' });
-    await publish.click();
-    await expect(page.getByText('当前已保存草稿有对应发布版本')).toBeVisible();
-    const settings = page.locator('details').filter({ has: page.getByText('课程资源设置', { exact: true }) });
-    if (!(await web.isVisible())) await settings.locator('summary').click();
-    await web.fill('https://example.test/replacement');
-    await disk.fill('');
-    await points.fill('');
-    await references.getByRole('button', { name: '移除 编译器安装手册' }).click();
-    const removeLink = page.getByRole('dialog', { name: '移除本章参考资料' });
-    await removeLink.getByRole('button', { name: '确认移除' }).click();
-    await expect(references.getByRole('link', { name: '编译器安装手册' })).toHaveCount(0);
-    await page.getByRole('button', { name: '解除绑定 隔离课程讲义 v1' }).click();
-    await save.click();
-    await expect(publish).toBeEnabled();
-    expect(await archive()).toEqual({ status: 409, detail: '资料仍被课程发布版本引用' });
-    const version = page.getByLabel('查看历史版本');
-    await version.selectOption({ index: 1 });
-    const snapshot = page.getByLabel('只读历史快照');
-    await snapshot.getByText('示例章节', { exact: true }).click();
-    await expect(snapshot.getByText('本章要点：先配置编译器，再运行示例。')).toBeVisible();
-    await expect(snapshot.getByText('工具链安装步骤')).toBeVisible();
-    await expect(snapshot.getByRole('link', { name: '编译器安装手册' })).toHaveAttribute(
-        'href',
-        'https://example.test/manual',
+        },
+        filePath + '?expected_version=' + version,
     );
-    await expect(snapshot.getByRole('link', { name: '网课链接' })).toHaveAttribute(
-        'href',
-        'https://example.test/lesson',
+
+async function expectLegacyMaterial(page: Page) {
+    const item = resource(page, '原有文件');
+    await expect(item).toBeVisible();
+    await expect(item.getByRole('link')).toHaveCount(0);
+}
+
+async function pickFile(page: Page, testSearch = false) {
+    await page.getByRole('button', { name: '从资料库选取' }).click();
+    const picker = page.getByRole('dialog', { name: '从资料库选取' });
+    const confirm = picker.getByRole('button', { name: '关联所选资料' });
+    const file = picker.getByRole('checkbox', { name: '隔离课程讲义' });
+    await expect(confirm).toBeDisabled();
+    if (testSearch) {
+        const search = picker.getByLabel('搜索资料名称');
+        await search.fill('找不到的资料');
+        await search.press('Enter');
+        await expect(picker.getByText('无匹配资料')).toBeVisible();
+        await search.fill('隔离课程讲义');
+        await search.press('Enter');
+    }
+    await file.check();
+    await confirm.click();
+    await expect(picker).toBeHidden();
+    await expect(fileLink(page)).toHaveAttribute('href', pinnedUrl);
+}
+
+async function removeMaterial(page: Page, name: string) {
+    const row = resource(page, name);
+    await row.getByRole('button', { name: '移除' }).click();
+    const confirm = page.getByRole('dialog').last();
+    await confirm.getByRole('button', { name: '移除', exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await expect(confirm).toBeHidden();
+}
+
+async function addLink(page: Page, title: string, url: string, text?: string) {
+    await page.getByRole('button', { name: '添加资料', exact: true }).click();
+    const add = page.getByRole('dialog', { name: '添加资料' });
+    await add.getByRole('tab', { name: '外部链接' }).click();
+    const address = add.getByLabel('链接地址');
+    const confirm = add.getByRole('button', { name: '添加资料', exact: true });
+    for (const invalid of ['ftp://example.test/file', 'https://user:password@example.test/']) {
+        await address.fill(invalid);
+        await expect(confirm).toBeDisabled();
+        await expect(add.getByText('请输入以 http:// 或 https:// 开头的有效网址')).toBeVisible();
+    }
+    await address.fill(url);
+    await add.getByRole('textbox', { name: label }).fill(title);
+    if (text) {
+        await add.getByRole('textbox', { name: description }).fill(text);
+        await add.locator('summary').click();
+        await expect(add.getByLabel('整组说明')).toBeDisabled();
+    } else await expect(add.getByRole('textbox', { name: description })).toBeDisabled();
+    await confirm.click();
+    await expect(add).toBeHidden();
+    await expect(resource(page, title).getByRole('link')).toHaveAttribute('href', url);
+}
+
+test('图 3-7 课程资料、章节链接、PDF、刷新与历史引用保护', async ({ page }) => {
+    test.setTimeout(90000);
+    await loginCourseAdmin(page);
+    await page.goto(courseUrl);
+    await openEditor(page);
+    const before = await readIsolatedCourse(page);
+    const uploads: number[] = [];
+    page.on('response', (r) => {
+        if (new URL(r.url()).pathname === filesPath && r.request().method() === 'POST') uploads.push(r.status());
+    });
+    await expectLegacyMaterial(page);
+    await pickFile(page, true);
+    const request = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/content'));
+    const download = page.waitForEvent('download');
+    await fileLink(page).click();
+    const content = new URL((await request).url());
+    expect(content.pathname).toBe(filePath + '/content');
+    expect(content.searchParams.get('disposition')).toBe('download');
+    expect(content.searchParams.get('content_version')).toBe('1');
+    expect(await readFile(await (await download).path(), 'utf8')).toBe('abc');
+    await addLink(page, '网课链接', 'https://example.test/lesson');
+    await addLink(page, '网盘链接', 'http://example.test/folder');
+    await page.getByRole('button', { name: '添加资料', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '添加资料' });
+    const choose = dialog.locator('input[type=file]');
+    const confirm = dialog.getByRole('button', { name: '添加资料', exact: true });
+    await choose.setInputFiles({ name: '错误.pdf', mimeType: 'application/pdf', buffer: Buffer.from('wrong') });
+    await expect(dialog.getByText(/不是有效的 PDF 文件/)).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await choose.setInputFiles({
+        name: '说明.docx',
+        mimeType: 'application/octet-stream',
+        buffer: Buffer.from('test'),
+    });
+    await expect(dialog.getByText(/Word 上传接口待接入/)).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
+    await choose.setInputFiles({ name: '课程讲义.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await expect(confirm).toBeEnabled();
+    await dialog.getByLabel(label).fill('本节 PDF');
+    await expect(dialog.getByLabel(description)).toBeDisabled();
+    await dialog.locator('summary').click();
+    await dialog.getByLabel('整组说明').fill('下载讲义后按章节练习');
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await openChapter(page);
+    const points = page.getByLabel('章节说明', { exact: true });
+    await points.fill('先配置编译器，再运行示例。');
+    const chapterUrl = 'https://example.test/manual';
+    await addLink(page, '编译器手册', chapterUrl, '先看安装部分');
+    await resource(page, '编译器手册').getByRole('button', { name: '编辑' }).click();
+    const edit = page.getByRole('dialog', { name: '编辑资料' });
+    await edit.getByLabel(label).fill('编译器安装手册');
+    await edit.getByRole('button', { name: '保存修改' }).click();
+    await expect(edit).toBeHidden();
+    await page.getByRole('button', { name: '返回课程', exact: true }).click();
+    expect(uploads).toEqual([]);
+    expect(await readIsolatedCourse(page)).toEqual(before);
+    const saved = await saveIsolatedCourse(page);
+    expect(uploads).toEqual([201]);
+    expect(saved.payload.material_notes).toBe('下载讲义后按章节练习');
+    expect(saved.payload.materials).toHaveLength(5);
+    expect(saved.payload.materials).toEqual(
+        expect.arrayContaining([
+            expect.objectContaining({ name: '原有文件', oss_key: 'manual.pdf' }),
+            expect.objectContaining({ name: 'lesson.txt', library_file_id: fileId, library_content_version: 1 }),
+            expect.objectContaining({
+                name: '本节 PDF',
+                library_file_id: expect.any(String),
+                library_content_version: 1,
+            }),
+        ]),
     );
-    await expect(snapshot.getByRole('link', { name: '网盘链接' })).toHaveAttribute(
-        'href',
-        'http://example.test/folder',
+    const reference = { name: '编译器安装手册', url: chapterUrl, description: '先看安装部分' };
+    expect(saved.payload.chapters[0].reference_links).toEqual([reference]);
+    await page.reload();
+    await openEditor(page);
+    await expect(resource(page, '网课链接').getByRole('link')).toHaveAttribute('href', 'https://example.test/lesson');
+    await expect(resource(page, '网盘链接').getByRole('link')).toHaveAttribute('href', 'http://example.test/folder');
+    await expect(page.getByText(/下载讲义后按章节练习/)).toBeVisible();
+    await expect(fileLink(page)).toHaveAttribute('href', pinnedUrl);
+    await expectLegacyMaterial(page);
+    const [pdfDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        resource(page, '本节 PDF').getByRole('link').click(),
+    ]);
+    expect(pdfDownload.suggestedFilename()).toBe('课程讲义.pdf');
+    expect(await readFile(await pdfDownload.path())).toEqual(pdf);
+    expect(await archive(page, 1)).toEqual({ status: 409, detail: '资料仍被课程草稿引用' });
+    await removeMaterial(page, 'lesson.txt');
+    await resource(page, '网课链接').getByRole('button', { name: '编辑' }).click();
+    await edit.getByLabel('链接地址').fill('https://example.test/replacement');
+    await edit.getByRole('button', { name: '保存修改' }).click();
+    await expect(edit).toBeHidden();
+    await openChapter(page);
+    await expect(points).toHaveValue('先配置编译器，再运行示例。');
+    await expect(resource(page, '编译器安装手册').getByRole('link')).toHaveAttribute('href', chapterUrl);
+    await expect(resource(page, '编译器安装手册')).toContainText('先看安装部分');
+    await removeMaterial(page, '编译器安装手册');
+    await page.getByRole('button', { name: '返回课程', exact: true }).click();
+    await saveIsolatedCourse(page);
+    const current = await readIsolatedCourse(page);
+    expect(current.chapters[0].reference_links).toEqual([]);
+    expect(current.materials).toContainEqual(expect.objectContaining({ url: 'https://example.test/replacement' }));
+    expect(await archive(page, 1)).toEqual({ status: 409, detail: '资料仍被课程发布版本引用' });
+    const frozen = (await readIsolatedCourse(page, '/versions/' + saved.id)).snapshot;
+    expect(frozen.material_notes).toBe('下载讲义后按章节练习');
+    expect(frozen.materials).toContainEqual(expect.objectContaining({ url: 'https://example.test/lesson' }));
+    expect(frozen.materials).toContainEqual(
+        expect.objectContaining({ library_file_id: fileId, library_content_version: 1 }),
     );
-    await expect(snapshot.getByRole('link', { name: '隔离课程讲义' })).toHaveAttribute('href', /content_version=1$/);
-    const pdfDownload = page.waitForEvent('download');
-    await snapshot.getByRole('link', { name: '课程讲义.pdf' }).click();
-    const downloadedPdf = await pdfDownload;
-    expect(downloadedPdf.suggestedFilename()).toBe('课程讲义.pdf');
-    expect(await readFile((await downloadedPdf.path())!)).toEqual(pdf);
-    await expect(snapshot.getByText('原有文件 · 暂无可打开的链接')).toBeVisible();
+    expect(frozen.chapters[0].reference_links).toEqual([reference]);
+    expect(uploads).toEqual([201]);
 });
 
 test('图 3-5 从资料库选取章节资料并去重', async ({ page }) => {
@@ -351,95 +409,49 @@ test('图 3-5 从资料库选取章节资料并去重', async ({ page }) => {
     await loginCourseAdmin(page);
     await page.goto('/learning/routes?view=courses&course=c');
     await page.getByRole('button', { name: '编辑课程', exact: true }).click();
-    const references = page.getByRole('region', { name: '本章参考资料' });
-    const launch = references.getByRole('button', { name: '从资料库选取' });
-    const picker = page.getByRole('dialog', { name: '从资料库选取' });
-    const confirm = picker.getByRole('button', { name: '关联所选资料' });
-    const file = picker.getByRole('checkbox', { name: /隔离课程讲义/ });
-    const linked = references.getByRole('link', { name: 'lesson.txt', exact: true });
-    const save = page.getByRole('button', { name: '保存草稿', exact: true });
-
-    await launch.click();
-    await expect(confirm).toBeDisabled();
-    await picker.getByRole('textbox', { name: '搜索资料' }).fill('找不到的资料');
-    await picker.getByRole('button', { name: '搜索资料' }).click();
-    await expect(picker.getByText('没有符合条件的资料。')).toBeVisible();
-    await picker.getByRole('textbox', { name: '搜索资料' }).fill('隔离课程讲义');
-    await picker.getByRole('button', { name: '搜索资料' }).click();
-    await file.check();
-    await confirm.click();
-    await expect(linked).toHaveAttribute('href', /content_version=1$/);
+    await openChapter(page);
+    await pickFile(page, true);
+    const save = page.getByRole('button', { name: '保存章节', exact: true });
     await expect(save).toBeEnabled();
+    const writes: string[] = [];
+    page.on('request', (r) => {
+        const path = new URL(r.url()).pathname;
+        if (r.method() !== 'GET' && path.startsWith('/api/auth/learning/')) writes.push(path);
+    });
     await save.click();
-    await expect(page.getByText('当前服务暂不支持保存章节资料关联。')).toBeVisible();
-    await launch.click();
-    await expect(file).toBeChecked();
-    await expect(file).toBeDisabled();
+    await expect(page.locator('.ce-feedback')).toContainText('当前服务暂不支持保存章节资料关联。');
+    expect(writes).toHaveLength(0);
+    await page.getByRole('button', { name: '从资料库选取' }).click();
+    const picker = page.getByRole('dialog', { name: '从资料库选取' });
+    await expect(picker.getByRole('checkbox', { name: '隔离课程讲义' })).toBeDisabled();
+    await expect(picker.getByText('已关联', { exact: true })).toBeVisible();
+    await expect(picker.getByRole('button', { name: '关联所选资料' })).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(picker).toBeHidden();
-    await references.getByRole('button', { name: '移除资料 lesson.txt' }).click();
-    const removal = page.getByRole('dialog', { name: '移除本章参考资料' });
-
-    await removal.getByRole('button', { name: '确认移除' }).click();
-    await expect(linked).toHaveCount(0);
+    await removeMaterial(page, 'lesson.txt');
     await expect(save).toBeDisabled();
+    expect(writes).toHaveLength(0);
+    await page.getByLabel('章节说明', { exact: true }).fill('其他有效字段可以保存');
+    const saved = await saveIsolatedCourse(page, true);
+    expect(saved.payload.chapters[0]).not.toHaveProperty('library_materials');
+    expect((await readIsolatedCourse(page)).chapters[0].description).toBe('其他有效字段可以保存');
 });
 
-test('图 3-5 章节资料保存、刷新、发布与历史快照', async ({ page }) => {
-    test.setTimeout(60000);
+test('图 3-5 章节资料保存、刷新、替换库文件后原引用仍可下载', async ({ page }) => {
     await loginCourseAdmin(page);
-    await page.goto('/learning/routes?view=courses&course=c');
-    const openEditor = () => page.getByRole('button', { name: '编辑课程', exact: true }).click();
-    const editor = page.getByRole('region', { name: '课程草稿编辑' });
-    const references = editor.getByRole('region', { name: '本章参考资料' });
-    const fileId = '31313131-3131-4131-8131-313131313131';
-    const filesPath = '/api/auth/library/files';
-    const filePath = filesPath + '/' + fileId;
-    const pinnedUrl = filePath + '/content?content_version=1';
-    const linked = references.getByRole('link', { name: 'lesson.txt', exact: true });
-    const save = editor.getByRole('button', { name: '保存草稿', exact: true });
-    const publish = editor.getByRole('button', { name: '发布当前已保存草稿' });
-
-    await openEditor();
-    await references.getByRole('button', { name: '从资料库选取' }).click();
-    const picker = page.getByRole('dialog', { name: '从资料库选取' });
-
-    await picker.getByRole('checkbox', { name: /隔离课程讲义/ }).check();
-    await picker.getByRole('button', { name: '关联所选资料' }).click();
-    await expect(linked).toHaveAttribute('href', pinnedUrl);
-    await expect(publish).toBeDisabled();
-    const saved = page.waitForResponse(
-        (response) =>
-            response.request().method() === 'PUT' &&
-            new URL(response.url()).pathname === '/api/auth/learning/courses/c/draft',
-    );
-
-    await save.click();
-    const saveResponse = await saved;
-
-    expect(saveResponse.status()).toBe(200);
-    expect(saveResponse.request().postDataJSON()['chapters'][0]['library_materials']).toEqual([
-        { library_file_id: fileId, library_content_version: 1 },
-    ]);
-    await expect(editor.getByText('课程草稿已保存。')).toBeVisible();
+    await page.goto(courseUrl);
+    await openEditor(page);
+    await openChapter(page);
+    await pickFile(page);
+    const saved = await saveIsolatedCourse(page, true);
+    const ref = { library_file_id: fileId, library_content_version: 1 };
+    expect(saved.payload.chapters[0].library_materials).toEqual([ref]);
     await page.reload();
-    await openEditor();
-    await expect(linked).toHaveAttribute('href', pinnedUrl);
-    await expect(save).toBeDisabled();
-    const archive = (version: number) =>
-        page.evaluate(
-            async (path) => {
-                const response = await fetch(path, { method: 'DELETE' });
-
-                return { status: response.status, detail: (await response.json()).detail };
-            },
-            filePath + '?expected_version=' + version,
-        );
-
-    expect(await archive(1)).toEqual({ status: 409, detail: '资料仍被课程章节草稿引用' });
-    await publish.click();
-    await expect(editor.getByText('当前已保存草稿有对应发布版本')).toBeVisible();
-
+    await expect(page.getByRole('heading', { level: 1, name: '章节详情' })).toBeVisible();
+    await page.getByRole('button', { name: '编辑章节', exact: true }).click();
+    await expect(fileLink(page)).toHaveAttribute('href', pinnedUrl);
+    await expect(page.getByRole('button', { name: '保存章节', exact: true })).toBeDisabled();
+    expect(await archive(page, 1)).toEqual({ status: 409, detail: '资料仍被课程章节草稿引用' });
     // 替换库中的文件后，已发布版本仍下载关联时的内容版本。
     const replacement = await page.evaluate(
         async ({ filesPath, fileId }) => {
@@ -457,29 +469,27 @@ test('图 3-5 章节资料保存、刷新、发布与历史快照', async ({ pag
     );
 
     expect(replacement).toMatchObject({ status: 201, body: { content_version: 2 } });
-    await references.getByRole('button', { name: '移除资料 lesson.txt' }).click();
-    const removal = page.getByRole('dialog', { name: '移除本章参考资料' });
-
-    await removal.getByRole('button', { name: '确认移除' }).click();
-    await expect(publish).toBeDisabled();
-    await save.click();
-    await expect(publish).toBeEnabled();
     await page.reload();
-    await openEditor();
-    await expect(references.getByText('本章暂无参考资料。')).toBeVisible();
-    await expect(linked).toHaveCount(0);
-    expect(await archive(2)).toEqual({ status: 409, detail: '资料仍被课程发布版本引用' });
-
-    await editor.getByLabel('查看历史版本').selectOption({ index: 1 });
-    const snapshot = editor.getByRole('region', { name: '只读历史快照' });
-
-    await snapshot.getByText('示例章节', { exact: true }).click();
-    const frozenFile = snapshot.getByRole('link', { name: 'lesson.txt', exact: true });
-
-    await expect(frozenFile).toHaveAttribute('href', pinnedUrl);
-    await expect(snapshot.getByText('内容 v1', { exact: true })).toBeVisible();
-    const [download] = await Promise.all([page.waitForEvent('download'), frozenFile.click()]);
-
+    await expect(page.getByRole('heading', { level: 1, name: '章节详情' })).toBeVisible();
+    await page.getByRole('button', { name: '编辑章节', exact: true }).click();
+    await expect(fileLink(page)).toHaveAttribute('href', pinnedUrl);
+    const [download] = await Promise.all([page.waitForEvent('download'), fileLink(page).click()]);
     expect(download.suggestedFilename()).toBe('lesson.txt');
-    expect(await readFile((await download.path())!, 'utf8')).toBe('abc');
+    expect(await readFile(await download.path(), 'utf8')).toBe('abc');
+    await removeMaterial(page, 'lesson.txt');
+    const removed = await saveIsolatedCourse(page, true);
+    expect(removed.payload.chapters[0].library_materials).toEqual([]);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: '章节详情' })).toBeVisible();
+    await page.getByRole('button', { name: '编辑章节', exact: true }).click();
+    await expect(page.getByText('暂无参考资料', { exact: true })).toBeVisible();
+    await expect(fileLink(page)).toHaveCount(0);
+    expect(await archive(page, 2)).toEqual({ status: 409, detail: '资料仍被课程发布版本引用' });
+    const frozen = (await readIsolatedCourse(page, '/versions/' + saved.id)).snapshot;
+    expect(frozen.chapters[0].library_materials).toEqual([expect.objectContaining({ ...ref, name: 'lesson.txt' })]);
+    const original = await page.evaluate(async (path) => {
+        const res = await fetch(path);
+        return { status: res.status, text: await res.text() };
+    }, pinnedUrl);
+    expect(original).toEqual({ status: 200, text: 'abc' });
 });

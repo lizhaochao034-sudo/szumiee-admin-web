@@ -325,7 +325,6 @@ test('普通管理员可查看目录和详情，操作入口隐藏', async ({ pa
 });
 
 for (const [path, endpoint, label, isPicker] of [
-    ['/people/members', 'members', '成员分页', false],
     ['/people/admins', 'admin-accounts', '管理员分页', false],
     ['/people/admins', 'members', '候选成员分页', true],
 ] as const) {
@@ -335,14 +334,6 @@ for (const [path, endpoint, label, isPicker] of [
 
         page.on('pageerror', (error) => errors.push(error.message));
         await page.route('**/api/auth/me', (route) => route.fulfill({ json: { ...actor, avatar_file_id: null } }));
-        if (path === '/people/members') {
-            await page.route('**/api/auth/overview', (route) => {
-                expect(route.request().method()).toBe('GET');
-                return route.fulfill({
-                    json: { school: null, camp_year: null, members: 57, schools: 3, unavailable: [] },
-                });
-            });
-        }
         if (isPicker) {
             await page.route('**/api/auth/admin-accounts?*', (route) =>
                 route.fulfill({ json: { items: [owner], next_offset: null } }),
@@ -370,7 +361,6 @@ for (const [path, endpoint, label, isPicker] of [
             return route.fulfill({ json: { items: [row], next_offset: nextOffset } });
         });
         await page.goto(path);
-        if (path === '/people/members') await expect(page.getByText('57', { exact: true })).toBeVisible();
         if (isPicker) await page.getByRole('button', { name: '任命管理员' }).click();
 
         const pager = page.getByRole('navigation', { name: label, exact: true });
@@ -399,3 +389,47 @@ for (const [path, endpoint, label, isPicker] of [
         expect(errors).toEqual([]);
     });
 }
+
+// 成员目录先按服务端游标读完并去重，再按归属、筛选和每页 20 人展示。其余两个目录逐页读取。
+test('成员分页沿用目录游标，跨批去重，展示 20、20、17 人并支持回跳', async ({ page }) => {
+    const offsets: number[] = [];
+    await page.route('**/api/auth/me', (r) => r.fulfill({ json: { ...actor, avatar_file_id: null } }));
+    await page.route('**/api/auth/overview', (r) => r.fulfill({ json: { members: 57, schools: 3 } }));
+    await page.route('**/api/auth/members?*', (r) => {
+        expect(r.request().method()).toBe('GET');
+        const params = new URL(r.request().url()).searchParams;
+        expect(params.get('limit')).toBe('100');
+        const offset = Number(params.get('offset'));
+        const next = offset === 0 ? 27 : offset === 27 ? 56 : null;
+        offsets.push(offset);
+        const first = offset === 0 ? 0 : offset - 1;
+        const items = Array.from({ length: (next ?? 57) - first }, (_, i) => ({
+            account_id: 'u' + (first + i),
+            username: 'test' + (first + i),
+            name: '分页样本 ' + (first + i + 1),
+            association_status: 'in_association',
+        }));
+        return r.fulfill({ json: { items, next_offset: next, matched_count: 57 } });
+    });
+    await page.goto('/people/members');
+    const pages = page.getByRole('navigation', { name: '成员分页' });
+    const pageButton = (name: string) => pages.getByRole('button', { name, exact: true });
+    const rows = page.locator('.member-grid tbody tr');
+    for (const [target, number, count] of [
+        ['', 1, 20],
+        ['第2页', 2, 20],
+        ['下一页', 3, 17],
+        ['上一页', 2, 20],
+        ['第1页', 1, 20],
+    ] as const) {
+        if (target) await pageButton(target).click();
+        await expect(rows).toHaveCount(count);
+        await expect(rows.first()).toContainText('分页样本 ' + (20 * (number - 1) + 1));
+        await expect(rows.last()).toContainText('分页样本 ' + (20 * (number - 1) + count));
+        await expect(pageButton('第' + number + '页')).toHaveAttribute('aria-current', 'page');
+        if (number === 3) await expect(pageButton('下一页')).toBeDisabled();
+        if (number === 1) await expect(pageButton('上一页')).toBeDisabled();
+    }
+    expect(offsets.slice(-3)).toEqual([0, 27, 56]);
+    expect(await page.pageErrors()).toEqual([]);
+});

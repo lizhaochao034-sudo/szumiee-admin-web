@@ -340,6 +340,9 @@ async function writeRoute(
     if (response.status === 409 || response.status === 422 || response.status === 503) {
         const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
         const detail = typeof body?.detail === 'string' && body.detail.trim() ? body.detail : undefined;
+        if (detail === '只能选择属于该课程的已发布版本') throw Error('引用的课程内容不可用，请重新读取后核对。');
+        if (detail === '停用课程只可保留原有固定版本') throw Error('停用课程仅能保留本路线原有的引用。');
+        if (detail === '路线草稿固定版本尚未迁移') throw Error('当前服务暂不支持保存路线中的课程引用。');
         if (response.status === 409) throw new RouteVersionConflict(detail ?? '路线数据有冲突，请重新核对。');
         if (detail) throw new Error(detail);
         if (response.status === 422) throw new Error('请检查路线信息后再提交。');

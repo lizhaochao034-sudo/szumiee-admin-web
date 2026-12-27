@@ -101,7 +101,7 @@ for (const [phase, target] of [
         try {
             await page.goto('/documents');
             const requested = page.waitForRequest(target);
-            const row = page.getByRole('button', { name: file['title'], exact: true });
+            const row = page.getByRole('row').filter({ hasText: file.title }).getByText('详情');
 
             await row.click();
             const request = await requested;

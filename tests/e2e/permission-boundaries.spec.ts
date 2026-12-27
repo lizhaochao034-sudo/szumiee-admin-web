@@ -60,7 +60,7 @@ async function readOnly(page: Page, fileOnly = false) {
     return requests;
 }
 for (const [path, heading, actions] of [
-    ['/documents', '资料管理', /上传到目录|新建文件夹/],
+    ['/documents', '资料管理', /上传文件|新建文件夹/],
     ['/people/seating?camp_year=2026', '座位表管理', /导入 Excel|新建教室/],
     ['/people/members', '成员管理', /编辑资料/],
 ] as const) {
@@ -71,7 +71,7 @@ for (const [path, heading, actions] of [
         if (path === '/people/members') {
             await page.getByRole('button', { name: '查看详情' }).click();
             await expect(page.getByRole('dialog')).toContainText(person.name);
-        } else if (path === '/documents') await expect(page.getByText('资料云盘').first()).toBeVisible();
+        } else if (path === '/documents') await expect(page.getByText('全部资料').first()).toBeVisible();
         else await expect(page.getByRole('heading', { name: '教室座位图' })).toBeVisible();
         await expect(page.getByRole('button', { name: actions, disabled: false })).toHaveCount(0);
         expect(requests).toEqual([]);
@@ -120,7 +120,7 @@ for (const status of [403, 409]) {
 test('仅资料上传授权不开放目录管理', async ({ page }) => {
     const requests = await readOnly(page, true);
     await page.goto('/documents');
-    await expect(page.getByRole('button', { name: '上传到目录' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: '上传文件' })).toBeEnabled();
     await expect(page.getByRole('button', { name: '新建文件夹', disabled: false })).toHaveCount(0);
     expect(requests).toEqual([]);
 });

@@ -95,45 +95,75 @@ async function useFixture(page: Page, name: string, work: () => Promise<void>) {
     }
 }
 
-async function openOperation(page: Page, name: string) {
-    await page.getByRole('button', { name: /更多/ }).click();
-    await page.getByRole('menuitem', { name }).click();
+// V21 已取消匹配工具栏，原 #71、#72 的契约检查只在回环接口上保留。
+async function verifyIsolatedPost(page: Page, path: string, body: object, status: number) {
+    const result = await page.evaluate(
+        async ({ path, body }) => {
+            const response = await fetch('/api/auth/learning/' + path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+            return { status: response.status, data: await response.json() };
+        },
+        { path, body },
+    );
+    expect(result.status).toBe(status);
+    return result.data;
 }
 
-test('错配记录回执与带版本归档', async ({ page }) => {
+test('路线页不再显示匹配菜单，错配回执有效，归档提交原因及当前更新时间', async ({ page }) => {
     await useFixture(page, 'route_workflow', async () => {
         await page.goto('/learning/routes');
-        await openOperation(page, '匹配检查');
-        await page.getByRole('button', { name: '记录错配反馈' }).click();
-        await page
-            .getByRole('dialog', { name: '记录错配反馈' })
-            .getByLabel('学员账号', { exact: true })
-            .fill('student');
-        await page.getByLabel('原因').fill('请核对适用名单');
-        await page.getByRole('button', { name: '提交反馈' }).click();
-        await expect(page.getByText(/反馈已登记 ·/)).toBeVisible();
-        await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).last().click();
-        await page
-            .getByRole('dialog', { name: '发布路线匹配检查' })
-            .getByRole('button', { name: /关\s*闭/ })
-            .last()
-            .click();
-        await openOperation(page, '删除路线');
-        await page.getByLabel('原因').fill('训练期次结束');
-        await page.getByRole('button', { name: '确认删除路线' }).click();
-        await expect(page.getByText(/已归档 ·/)).toBeVisible();
+        const remove = page.getByRole('button', { name: '删除路线', exact: true });
+        await expect(remove).toBeEnabled();
+        await expect(page.getByRole('button', { name: /更多|匹配检查/ })).toHaveCount(0);
+        const feedback = await verifyIsolatedPost(
+            page,
+            'route-match-feedback',
+            { route_id: 'camp/r', student_id: 'student', reason: '请核对适用名单' },
+            201,
+        );
+        expect(feedback.feedback_id).toBeTruthy();
+        await remove.click();
+        const dialog = page.getByRole('dialog', { name: '删除整条学习路线' });
+        const confirm = dialog.getByRole('button', { name: '确认删除路线' });
+        await expect(confirm).toBeDisabled();
+        await dialog.getByLabel('归档原因').fill('训练期次结束');
+        const archived = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/archive'));
+        await confirm.click();
+        const response = await archived;
+        expect(response.status()).toBe(200);
+        expect(response.request().postDataJSON()).toEqual({
+            reason: '训练期次结束',
+            expected_updated_at: '2026-12-01T00:00:00Z',
+        });
+        expect(await response.json()).toMatchObject({
+            route_id: 'camp/r',
+            status: 'archived',
+            archived_at: expect.any(String),
+        });
+        await expect(dialog).toBeHidden();
     });
 });
 
-test('只读试算逐人返回院校命中与未找到账号', async ({ page }) => {
+test('路线界面不显示试算，原只读接口仍区分院校命中和未找到账号', async ({ page }) => {
     await useFixture(page, 'route_match', async () => {
         await page.goto('/learning/routes');
-        await openOperation(page, '匹配检查');
-        await page.getByRole('button', { name: /展开试算/ }).click();
-        await page.getByLabel('学员账号', { exact: true }).fill('a,missing');
-        await page.getByLabel('匹配院校').fill('甲校');
-        await page.getByRole('button', { name: '运行试算' }).click();
-        await expect(page.getByRole('row', { name: /a.*规则命中/ })).toBeVisible();
-        await expect(page.getByRole('row', { name: /missing.*账号不存在/ })).toBeVisible();
+        await expect(page.getByText('测试路线', { exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: /匹配检查|试算/ })).toHaveCount(0);
+        const preview = await verifyIsolatedPost(
+            page,
+            'route-matches/preview',
+            {
+                student_ids: ['a', 'missing'],
+                candidates: [{ key: 'x', route_id: 'existing', schools: ['甲校'], priority: 10 }],
+            },
+            200,
+        );
+        expect(preview.items).toMatchObject([
+            { student_id: 'a', result: 'matched', selected_key: 'x', matching_keys: ['x'] },
+            { student_id: 'missing', result: 'not_found', selected_key: null },
+        ]);
     });
 });

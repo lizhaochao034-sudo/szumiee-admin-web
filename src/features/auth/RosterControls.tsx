@@ -1,8 +1,9 @@
 // 成员列筛选的暂选层、共享单选框与批量调整回执。
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Button, Checkbox, Modal, Alert } from 'antd';
-import { DownOutlined, FilterOutlined, SearchOutlined } from '@ant-design/icons';
+import { Button, Alert } from 'antd';
+import { AdminModal as Modal } from '../../shared/AdminModal';
+import { AdminSelect } from '../../shared/AdminSelect';
+import { DownOutlined } from '@ant-design/icons';
 import { changeTraining, participation, training, type RosterMember } from './memberRoster';
 
 type Choices = Record<string, string>;
@@ -127,178 +128,7 @@ export function RosterSelect({
 }
 
 // 每次打开复用已提交的选择，关闭时丢弃未确认的草稿。
-export function ColumnFilter({
-    label,
-    options,
-    selected,
-    apply,
-    missing,
-}: {
-    label: string;
-    options: Choices;
-    selected: string[];
-    apply: (items: string[]) => void;
-    missing?: boolean;
-}) {
-    const [open, setOpen] = useState(false);
-    const [expanded, setExpanded] = useState(false);
-    const [draft, setDraft] = useState<string[]>([]);
-    const [search, setSearch] = useState('');
-    const anchor = useRef<HTMLButtonElement>(null);
-    const popup = useRef<HTMLDivElement>(null);
-    const normalize = (text: string) =>
-        text
-            .toLowerCase()
-            .replace(/\s/g, '')
-            .replace(label === '年级' ? /级$/ : /$/, '');
-    const visible = Object.keys(options).filter((key) => normalize(options[key]).includes(normalize(search)));
-    // 搜索框先定位，展开后仅在视口放不下整层时避让。
-    useLayoutEffect(() => {
-        if (!open) return;
-        function position() {
-            const panel = popup.current;
-            const rect = anchor.current?.getBoundingClientRect();
-            if (!panel || !rect) return;
-            const mid = rect.left + rect.width / 2;
-            const left = Math.max(8, Math.min(mid - panel.offsetWidth / 2, innerWidth - panel.offsetWidth - 8));
-            const above = rect.top - 12 - 56;
-            panel.dataset.below = String(above < 8);
-            panel.style.setProperty('--pointer', Math.max(17, Math.min(panel.offsetWidth - 17, mid - left)) + 'px');
-            panel.style.left = left + 'px';
-            panel.style.top =
-                Math.max(8, Math.min(above < 8 ? rect.bottom + 12 : above, innerHeight - panel.offsetHeight - 10)) +
-                'px';
-        }
-        position();
-        const outside = (event: Event) => {
-            const node = event.target as Node;
-            if (!popup.current?.contains(node) && !anchor.current?.contains(node)) setOpen(false);
-        };
-        document.addEventListener('pointerdown', outside, true);
-        document.addEventListener('focusin', outside, true);
-        window.addEventListener('resize', position);
-        window.addEventListener('scroll', outside, true);
-        return () => {
-            document.removeEventListener('pointerdown', outside, true);
-            document.removeEventListener('focusin', outside, true);
-            window.removeEventListener('resize', position);
-            window.removeEventListener('scroll', outside, true);
-        };
-    }, [open, expanded]);
-    const count = visible.filter((key) => draft.includes(key)).length;
-    useEffect(() => {
-        if (!open) return;
-        const escape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setOpen(false);
-        };
-        document.addEventListener('keydown', escape);
-        return () => document.removeEventListener('keydown', escape);
-    }, [open]);
-    function confirm(items: string[]) {
-        apply(items.length === Object.keys(options).length ? [] : items);
-        setOpen(false);
-    }
-    const panel = (
-        <div ref={popup} className="roster-filter" data-expanded={expanded}>
-            {expanded ? (
-                <>
-                    <div className="roster-lookup">
-                        <input
-                            autoFocus
-                            type="search"
-                            aria-label={'搜索' + label}
-                            placeholder="全部"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) confirm(draft);
-                            }}
-                        />
-                        <SearchOutlined />
-                    </div>
-                    <div className="roster-options">
-                        {missing ? (
-                            <span>{label}数据待接口提供</span>
-                        ) : !visible.length ? (
-                            <span>暂无匹配项</span>
-                        ) : (
-                            <>
-                                <Checkbox
-                                    checked={count === visible.length}
-                                    indeterminate={count > 0 && count < visible.length}
-                                    onChange={(e) =>
-                                        setDraft(
-                                            e.target.checked
-                                                ? [...new Set([...draft, ...visible])]
-                                                : draft.filter((x) => !visible.includes(x)),
-                                        )
-                                    }
-                                >
-                                    {search ? '全选搜索结果' : '全选'}
-                                </Checkbox>
-                                {visible.map((key) => (
-                                    <Checkbox
-                                        key={key}
-                                        checked={draft.includes(key)}
-                                        onChange={(e) =>
-                                            setDraft(
-                                                e.target.checked ? [...draft, key] : draft.filter((x) => x !== key),
-                                            )
-                                        }
-                                    >
-                                        {options[key]}
-                                    </Checkbox>
-                                ))}
-                            </>
-                        )}
-                    </div>
-                    <div className="filter-actions">
-                        <Button autoInsertSpace={false} type="text" onClick={() => confirm([])}>
-                            重置
-                        </Button>
-                        <Button autoInsertSpace={false} type="primary" onClick={() => confirm(draft)}>
-                            确认
-                        </Button>
-                    </div>
-                </>
-            ) : (
-                <button
-                    className="roster-trigger"
-                    data-empty={!selected.length}
-                    aria-label={label + '筛选选项'}
-                    onKeyDown={(e) => {
-                        if (e.key === 'ArrowDown') setExpanded(true);
-                    }}
-                    onClick={() => setExpanded(true)}
-                >
-                    <span>{selected.map((x) => options[x] ?? x).join('、') || '全部'}</span>
-                    <DownOutlined />
-                </button>
-            )}
-        </div>
-    );
-    return (
-        <>
-            <button
-                ref={anchor}
-                className="member-column-filter"
-                aria-label={'筛选' + label}
-                aria-pressed={!!selected.length}
-                aria-expanded={open}
-                onClick={() => {
-                    setOpen(!open);
-                    setExpanded(false);
-                    setDraft(selected);
-                    setSearch('');
-                }}
-            >
-                {label}
-                <FilterOutlined />
-            </button>
-            {open && createPortal(panel, document.body)}
-        </>
-    );
-}
+export { AdminColumnFilter as ColumnFilter } from '../../shared/AdminColumnFilter';
 
 // 按首次确认的成员集合操作，回执中仅允许重试失败行。
 export function TrainingBatch({
@@ -349,7 +179,7 @@ export function TrainingBatch({
             }}
             footer={
                 <>
-                    <Button autoInsertSpace={false} type="text" danger disabled={busy} onClick={close}>
+                    <Button autoInsertSpace={false} disabled={busy} onClick={close}>
                         {results.length ? '关闭' : '取消'}
                     </Button>
                     {!!ids.length && (
@@ -364,12 +194,16 @@ export function TrainingBatch({
                 将为已选的 {rows.length} 名成员更新{label}。
             </p>
             <div>目标{label}</div>
-            <RosterSelect
-                label={'目标' + label}
-                options={camp ? participation : training}
+            <AdminSelect
+                aria-label={'目标' + label}
+                options={Object.entries(camp ? participation : training).map(([value, text]) => ({
+                    value,
+                    label: text,
+                }))}
                 value={target}
-                change={setTarget}
+                onChange={setTarget}
                 disabled={busy || !!results.length}
+                style={{ width: '100%', marginBlock: '6px 12px' }}
             />
             {camp && <Alert type="info" title="年度参训状态接口待接入，暂不能提交" />}
             {error && <Alert type="error" title={error} />}

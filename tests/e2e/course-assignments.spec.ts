@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { openCourseDetail } from './courseResources';
 import { expect, test, type Page, type Route } from './isolatedTest';
 
+const saveCourse = (page: Page) => page.getByRole('button', { name: '保存课程', exact: true });
 const path = '/api/auth/learning/courses/course-1/assignments';
 const itemPath = path + '/task-1';
 const pdf = { name: '作业 要求+一.PDF', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.5\n要求一\n%%EOF') };
@@ -40,7 +41,7 @@ async function openAssignments(page: Page, onRead: (route: Route) => Promise<voi
     await openCourseDetail(page, onRead);
     const panel = page.getByRole('region', { name: '课程大作业' });
     const dialog = page.getByRole('dialog');
-    const save = dialog.getByRole('button', { name: /^(?:loading\s+)?保\s*存$/ });
+    const save = dialog.getByRole('button', { name: '应用修改', exact: true });
 
     // 初次加载包含会话和课程详情，等面板挂载后才开始各场景的交互断言。
     await panel.waitFor({ state: 'visible' });
@@ -144,15 +145,21 @@ const changed = { ...task, description: '新说明', revision: '101' };
 
 async function prepareSave(page: Page, isNew: boolean, onWrite: (route: Route) => Promise<void>) {
     let reads = 0;
+    let submitted = false;
+    async function write(route: Route) {
+        await onWrite(route);
+        submitted = true;
+    }
     const view = await openAssignments(page, (route) => {
-        if (route.request().method() === 'POST') return onWrite(route);
-        const items = ++reads === 1 ? (isNew ? [] : [task]) : [changed];
-
+        if (route.request().method() === 'POST') return write(route);
+        reads++;
+        const items = submitted ? [changed] : isNew ? [] : [task];
         return route.fulfill({ json: { items, can_write: true } });
     });
     const { panel, dialog } = view;
 
-    await page.route('**' + itemPath, onWrite);
+    await page.route('**' + itemPath, write);
+    await page.getByRole('button', { name: '编辑课程', exact: true }).click();
     await panel.getByRole('button', { name: isNew ? '新增大作业' : /^编\s*辑$/ }).click();
     if (isNew) {
         await dialog.getByLabel('作业名称').fill(task['name']);
@@ -180,24 +187,29 @@ const receipts = [
 ] as const;
 
 for (const [action, problem, status, json] of receipts) {
-    test('大作业' + action + '遇到' + problem + '，保留草稿并关闭后回读一次', async ({ page }) => {
+    test('大作业' + action + '遇到' + problem + '，保留输入并回读，不自动重发', async ({ page }) => {
         const isNew = action === '新增';
         const { panel, dialog, save, readCount, errors, writes } = await prepareSave(page, isNew, (route) =>
             status ? route.fulfill({ status, json }) : route.abort('connectionreset'),
         );
-        const feedback = dialog.getByRole('alert');
-
+        const feedback = page.locator('.ce-feedback');
         await save.click();
-        await expect.poll(async () => (await feedback.isVisible()) || !(await dialog.isVisible())).toBe(true);
-        await expect(panel).not.toContainText('大作业已保存');
+        await expect(dialog).toBeHidden();
+        expect(writes).toEqual([]);
+        await saveCourse(page).click();
         await expect(feedback).toContainText(status === 409 ? '作业已被更新' : '无法确认作业是否已保存');
+        await expect(panel).toContainText('新说明');
+        await expect.poll(readCount).toBe(3);
+        await panel.getByRole('button', { name: '编辑', exact: true }).last().click();
         await expect(dialog.getByLabel('文字要求')).toHaveValue('新说明');
         if (isNew) await expect(dialog).toContainText('待上传：' + pdf.name);
-        await expect(save).toBeDisabled();
-        expect(readCount()).toBe(1);
         await dialog.getByRole('button', { name: /^取\s*消$/ }).click();
-        await expect(panel).toContainText('新说明');
-        expect(readCount()).toBe(2);
+        await expect(dialog).toBeHidden();
+        {
+            await saveCourse(page).click();
+            if (status === 409) await expect(feedback).toContainText('已变化');
+            else await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
+        }
         expect(writes).toEqual([isNew ? 'POST ' + path : 'PUT ' + itemPath]);
         expect(errors).toEqual([]);
     });
@@ -205,25 +217,32 @@ for (const [action, problem, status, json] of receipts) {
 
 test('大作业新增收到明确拒绝后只按手动修正提交，成功后回读', async ({ page }) => {
     const bodies: string[] = [];
-    const { panel, dialog, save, readCount, writes, errors } = await prepareSave(page, true, (route) => {
+    const { panel, dialog, save, writes, errors } = await openAssignments(page, (route) => {
+        if (route.request().method() === 'GET')
+            return route.fulfill({ json: { items: bodies.length > 1 ? [changed] : [], can_write: true } });
         bodies.push(route.request().postDataBuffer()!.toString());
         if (bodies.length === 1) return route.fulfill({ status: 422, json: { detail: '请修正文字要求' } });
         return route.fulfill({ status: 201, json: changed });
     });
+    await page.getByRole('button', { name: '编辑课程', exact: true }).click();
+    await panel.getByRole('button', { name: '新增大作业' }).click();
+    await dialog.getByLabel('作业名称').fill(task.name);
+    await dialog.getByLabel('要求 PDF').setInputFiles(pdf);
+    await dialog.getByLabel('配套资料').setInputFiles(notes);
 
     await dialog.getByLabel('文字要求').fill('需修正');
     await save.click();
-    await expect(dialog.getByRole('alert')).toContainText('请修正文字要求');
+    await saveCourse(page).click();
+    await expect(page.locator('.ce-feedback')).toContainText('请修正文字要求');
+    await panel.getByRole('button', { name: '编辑', exact: true }).click();
     await expect(dialog).toContainText('待上传：' + pdf.name);
-    await expect(save).toBeEnabled();
-    expect(readCount()).toBe(1);
     expect(writes).toEqual(['POST ' + path]);
     await dialog.getByLabel('文字要求').fill('新说明');
     await save.click();
     await expect(dialog).toBeHidden();
-    await expect(panel).toContainText('大作业已保存');
+    await saveCourse(page).click();
+    await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
     await expect(panel).toContainText('新说明');
-    expect(readCount()).toBe(2);
     expect(writes).toEqual(['POST ' + path, 'POST ' + path]);
     expect(bodies[1]).toContain('新说明');
     expect(bodies[1]).toContain('name="requirement_pdf"');
@@ -239,18 +258,20 @@ test('大作业编辑已确认后回读失败，只重试读取并保留成功�
         return route.fulfill({ json: changed });
     });
 
-    await page.route('**' + path, (route) => route.abort('connectionreset'), { times: 1 });
+    let attempts = 0;
+    await page.route('**' + path, (route) => (++attempts === 2 ? route.abort('connectionreset') : route.fallback()));
     await save.click();
     await expect(dialog).toBeHidden();
-    await expect(panel).toContainText('大作业已保存');
+    await saveCourse(page).click();
+    await expect(page.getByText('课程已保存', { exact: true })).toBeVisible();
     await expect(panel).toContainText('课程大作业加载失败');
     await expect(panel.getByRole('button', { name: '新增大作业' })).toHaveCount(0);
     await panel.getByRole('button', { name: /^重\s*试$/ }).click();
     await expect(panel).toContainText('新说明');
-    await expect(panel).toContainText('大作业已保存');
+    await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
     expect(body).toContain('name="revision"\r\n\r\n100');
     expect(body).not.toContain('name="requirement_pdf"');
-    expect(readCount()).toBe(2);
+    expect(readCount()).toBe(3);
     expect(writes).toEqual(['PUT ' + itemPath]);
     expect(errors).toEqual([]);
 });
@@ -261,21 +282,23 @@ test('大作业多行说明按实际表单换行回执，保留空行和段内�
     let body = '';
     let reads = 0;
     const { panel, dialog, save, writes, errors } = await openAssignments(page, (route) =>
-        route.fulfill({ json: { items: [++reads === 1 ? task : saved], can_write: true } }),
+        route.fulfill({ json: { items: [++reads <= 2 ? task : saved], can_write: true } }),
     );
 
     await page.route('**' + itemPath, (route) => {
         body = route.request().postDataBuffer()!.toString();
         return route.fulfill({ json: saved });
     });
-    await panel.getByRole('button', { name: /^编\s*辑$/ }).click();
+    await page.getByRole('button', { name: '编辑课程', exact: true }).click();
+    await panel.getByRole('button', { name: '编辑', exact: true }).click();
     await dialog.getByLabel('文字要求').fill('  ' + description + '  ');
     await save.click();
+    await saveCourse(page).click();
     await expect.poll(() => body).toContain('name="description"\r\n\r\n' + saved['description'] + '\r\n');
     await expect(dialog).toBeHidden();
-    await expect(panel).toContainText('大作业已保存');
+    await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
     await expect(panel).toContainText('第二行 + 示例');
-    expect(reads).toBe(2);
+    expect(reads).toBe(3);
     expect(writes).toEqual(['PUT ' + itemPath]);
     expect(errors).toEqual([]);
 });
@@ -286,25 +309,76 @@ test('大作业旧记录无要求 PDF，清空说明时保留原附件', async (
     let body = '';
     let reads = 0;
     const { panel, dialog, save, writes, errors } = await openAssignments(page, (route) =>
-        route.fulfill({ json: { items: [++reads === 1 ? original : saved], can_write: true } }),
+        route.fulfill({ json: { items: [++reads <= 2 ? original : saved], can_write: true } }),
     );
 
     await page.route('**' + itemPath, (route) => {
         body = route.request().postDataBuffer()!.toString();
         return route.fulfill({ json: saved });
     });
-    await panel.getByRole('button', { name: /^编\s*辑$/ }).click();
+    await page.getByRole('button', { name: '编辑课程', exact: true }).click();
+    await panel.getByRole('button', { name: '编辑', exact: true }).click();
     await dialog.getByLabel('文字要求').fill('   ');
     await save.click();
+    await saveCourse(page).click();
     await expect(dialog).toBeHidden();
-    await expect(panel).toContainText('大作业已保存');
+    await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
     await expect(panel).toContainText('暂无可下载的要求 PDF');
     await expect(panel.getByRole('link', { name: notes.name })).toBeVisible();
     await expect(panel).not.toContainText(task['description']);
     expect(body).toContain('name="description"\r\n\r\n\r\n');
     expect(body).not.toMatch(/name="(?:requirement_pdf|remove_attachment_ids|attachments)"/);
-    expect(reads).toBe(2);
+    expect(reads).toBe(3);
     expect(writes).toEqual(['PUT ' + itemPath]);
+    expect(errors).toEqual([]);
+});
+
+// 在文件头读取完成前操作另一处选择框，稳定复现磁盘读取稍慢时的交错操作。
+async function delayFirstPdf(page: Page) {
+    await page.evaluate(() => {
+        const read = Blob.prototype.text;
+        Blob.prototype.text = async function () {
+            if (this.size !== 5) return read.call(this);
+            Blob.prototype.text = read;
+            const text = await read.call(this);
+            document.documentElement.dataset.headerChecked = 'true';
+            await new Promise<void>((resume) => {
+                window.addEventListener('finish-pdf-read', () => resume(), { once: true });
+            });
+            return text;
+        };
+    });
+    return async () => {
+        await expect(page.locator('html')).toHaveAttribute('data-header-checked', 'true');
+        await page.evaluate(async () => {
+            window.dispatchEvent(new Event('finish-pdf-read'));
+            await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+        });
+    };
+}
+
+test('要求 PDF 读取期间追加配套资料，再次选择以最后一份为准', async ({ page }) => {
+    const { panel, dialog, save, errors, writes } = await openAssignments(page, (r) =>
+        r.fulfill({ json: { items: [task], can_write: true } }),
+    );
+    await page.getByRole('button', { name: '编辑课程', exact: true }).click();
+    await panel.getByRole('button', { name: '编辑', exact: true }).click();
+    const release = await delayFirstPdf(page);
+    const requirement = dialog.getByLabel('要求 PDF');
+    await requirement.setInputFiles({ ...pdf, name: '较慢.pdf' });
+    await dialog.getByLabel('配套资料').setInputFiles([notes, notes]);
+    await expect(dialog.getByText('待上传：' + notes.name, { exact: true })).toHaveCount(2);
+    await expect(save).toBeDisabled();
+    await requirement.setInputFiles({ ...pdf, name: '最新.pdf' });
+    await expect(dialog.getByText('待上传：最新.pdf', { exact: true })).toBeVisible();
+    await release();
+    await expect(dialog.getByText('待上传：较慢.pdf', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('待上传：最新.pdf', { exact: true })).toBeVisible();
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(panel.getByRole('link', { name: '最新.pdf' })).toBeVisible();
+    await expect(panel.getByRole('link', { name: notes.name })).toHaveCount(3);
+    expect(writes).toEqual([]);
     expect(errors).toEqual([]);
 });
 
@@ -322,7 +396,7 @@ for (const scenario of ['正常乱序', '复用旧附件', '复用旧要求', '�
         if (scenario === '附件大小不符') attachments[0] = fileRef(notes, 3);
         const { panel, dialog, save, writes, errors } = await openAssignments(page, (route) =>
             route.fulfill({
-                json: { items: [++reads === 1 || scenario !== '正常乱序' ? task : saved], can_write: true },
+                json: { items: [++reads <= 2 || scenario !== '正常乱序' ? task : saved], can_write: true },
             }),
         );
 
@@ -330,28 +404,37 @@ for (const scenario of ['正常乱序', '复用旧附件', '复用旧要求', '�
             body = route.request().postDataBuffer()!.toString();
             return route.fulfill({ json: saved });
         });
-        await panel.getByRole('button', { name: /^编\s*辑$/ }).click();
+        await page.getByRole('button', { name: '编辑课程', exact: true }).click();
+        await panel.getByRole('button', { name: '编辑', exact: true }).click();
         await dialog.getByLabel('文字要求').fill(changed['description']);
         await dialog.getByRole('button', { name: /^移\s*除$/ }).click();
+        const finish = scenario === '正常乱序' ? await delayFirstPdf(page) : undefined;
         await dialog.getByLabel('要求 PDF').setInputFiles(pdf);
         await dialog.getByLabel('配套资料').setInputFiles([notes, notes, other]);
+        await expect(dialog.getByText('待上传：' + notes.name, { exact: true })).toHaveCount(3);
+        if (finish) {
+            await expect(save).toBeDisabled();
+            await finish();
+        }
         await save.click();
+        await expect(dialog).toBeHidden();
+        await saveCourse(page).click();
         if (scenario === '正常乱序') {
             await expect(dialog).toBeHidden();
-            await expect(panel).toContainText('大作业已保存');
+            await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
             await expect(panel.getByRole('link', { name: notes.name })).toHaveCount(3);
         } else {
-            await expect(dialog.getByRole('alert')).toContainText('无法确认作业是否已保存');
-            await expect(save).toBeDisabled();
-            await expect(panel).not.toContainText('大作业已保存');
-            expect(reads).toBe(1);
-            await dialog.getByRole('button', { name: /^取\s*消$/ }).click();
-            await expect(panel).toContainText(task['description']);
+            await expect(page.locator('.ce-feedback')).toContainText('无法确认作业是否已保存');
+            await expect.poll(() => reads).toBe(3);
+            await expect(panel).toContainText(changed.description);
+            await saveCourse(page).click();
+            await expect(page.locator('.ce-feedback')).toContainText('未重复提交');
+            await expect.poll(() => reads).toBe(5);
         }
         expect(body).toContain('name="remove_attachment_ids"\r\n\r\n' + task['attachments'][0]['file_id']);
         expect(body.match(/name="attachments"/g)).toHaveLength(3);
         expect(body).toContain('name="requirement_pdf"');
-        expect(reads).toBe(2);
+        expect(reads).toBe(scenario === '正常乱序' ? 3 : 5);
         expect(writes).toEqual(['PUT ' + itemPath]);
         expect(errors).toEqual([]);
     });

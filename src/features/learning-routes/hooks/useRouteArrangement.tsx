@@ -1,6 +1,5 @@
 // 维护阶段与课程选择、草稿编排和离开保护，沿用原状态顺序。
-import { type Version } from '../../learning-data/sharedCourseVersions';
-import { readSharedCourseDetail } from '../../learning-data/sharedLearningSnapshot';
+import { useAdminConfirm } from '../../../shared/useAdminConfirm';
 import { STAGE_LEVELS } from '../../learning-data/types';
 import { useEffect, useImperativeHandle, useLayoutEffect, useState } from 'react';
 import type { CourseContent, CourseRef, Stage, StageLevel } from '../../learning-data/types';
@@ -21,22 +20,21 @@ import {
 // 维护阶段与课程选择、草稿编排和离开保护，沿用原状态顺序。
 export function useRouteArrangement({
     content,
+    hidden,
     courses,
     edit: editRoute,
     disabled,
     readOnly = false,
-    shared = false,
     ref,
     onPendingChange,
     selection,
     requestedSelection,
     onCreateCourse,
     enableEdit,
-    onEditChapter,
     onOpenSharedCourse,
-    onEditSharedChapter,
     loadCourse,
 }: ArrangementProps) {
+    const confirmAction = useAdminConfirm();
     const [stageId, setStageId] = useState<string | null>(selection?.stageId ?? null);
     const [courseId, setCourseId] = useState<string | null>(selection?.courseId ?? null);
     const [lastSelection, setLastSelection] = useState(requestedSelection);
@@ -47,8 +45,6 @@ export function useRouteArrangement({
             setCourseId(requestedSelection.courseId);
         }
     }
-    const [sharedChoice, setSharedChoice] = useState<Version>();
-    const [versionsOpen, setVersionsOpen] = useState(false);
     const [addingTo, setAddingTo] = useState<string | null>(null);
     const [pendingFields, setPendingFields] = useState<ArrangementFields | null>(null);
     const [showFieldError, setShowFieldError] = useState(false);
@@ -66,27 +62,8 @@ export function useRouteArrangement({
     const selectedIndex = stage && selected ? stage.courses.indexOf(selected) : -1;
     const catalog = new Map(courses.map((item) => [item.course_id, item]));
     const references = stages.flatMap((item) => item.courses);
-    /**
-     * 根据路线引用查找已保存的固定课程版本。
-     *
-     * 共享课程的引用不绑定版本，version 为 0 只是排课数据结构中的占位，
-     * 这里返回 undefined，由 courseContent 改用目录中的当前内容。
-     *
-     * @param ref 路线中的课程引用。
-     * @returns 匹配的固定版本；共享引用或版本已缺失时为 undefined。
-     */
-    const pinned = (ref: CourseRef) =>
-        ref.version === 0
-            ? undefined
-            : catalog.get(ref.course_id)?.versions.find((version) => version.version === ref.version);
-    /**
-     * 从目录中读取课程引用对应的内容。
-     *
-     * @param ref 带固定版本号或共享引用标记的课程。
-     * @returns 共享课程的目录内容或本地固定版本内容。
-     */
-    const courseContent = (ref: CourseRef) =>
-        ref.version === 0 ? catalog.get(ref.course_id)?.databaseContent : pinned(ref)?.content;
+    // 看板一律展示课程当前内容，旧引用标识只在保存路线时使用。
+    const courseContent = (ref: CourseRef) => catalog.get(ref.course_id)?.databaseContent;
     /**
      * 生成课程引用的可读名称。
      *
@@ -94,18 +71,13 @@ export function useRouteArrangement({
      * @returns 课程名称，缺失时依次回退到草稿名称和标识。
      */
     const displayName = (ref: CourseRef) =>
-        ref.sharedVersionName || courseContent(ref)?.name || catalog.get(ref.course_id)?.draft?.name || ref.course_id;
-    const selectedVersion = selected ? pinned(selected) : undefined;
-    // 版本 0 表示共享课程的当前内容，章节需要单独读取，不能直接从目录取版本内容。
-    const databaseCourse = selected?.version === 0;
-    // 只有共享模式且外层提供加载器时才发起详情请求，本地固定版本直接读目录。
-    const detailId = shared && databaseCourse && loadCourse ? selected.course_id : undefined;
-    const versionId = selected?.sharedVersionId;
-    const detailKey = detailId && JSON.stringify([detailId, versionId]);
+        courseContent(ref)?.name || ref.sharedVersionName || catalog.get(ref.course_id)?.draft?.name || ref.course_id;
+    const detailId = loadCourse ? selected?.course_id : undefined;
+    const detailKey = detailId && JSON.stringify([detailId, hidden]);
     // 重试序号既用于重新发起失败的请求，也参与下面的过期响应判断。
     const [attempt, setAttempt] = useState(0);
     const [loaded, setLoaded] = useState<{ id: string; attempt: number; value?: CourseContent; error?: string }>();
-    // id 与重试序号同时匹配才采用缓存结果：切换课程、退出共享模式或点击重试后，
+    // id 与重试序号同时匹配才采用缓存结果：切换课程、离开看板或点击重试后，
     // 上一次请求的迟到响应会在这里被丢弃，不会覆盖当前课程的加载状态。
     const detail = loaded?.id === detailKey && loaded?.attempt === attempt ? loaded : undefined;
     // 共享课程读取完成前保持为空，界面显示加载或错误提示，而不是其他课程的章节。
@@ -114,9 +86,9 @@ export function useRouteArrangement({
     // detailId、加载器或重试序号变化时重新请求；清理阶段中止上一次请求，
     // 与上面的守卫一起保证只渲染最新一次结果。
     useEffect(() => {
-        if (!detailId || !detailKey || !loadCourse) return;
+        if (hidden || !detailId || !detailKey || !loadCourse) return;
         const controller = new AbortController();
-        const request = readSharedCourseDetail(detailId, versionId, controller.signal, loadCourse);
+        const request = loadCourse(detailId, controller.signal);
         void request
             .then((record) => {
                 // 响应必须指向当前选中的课程，否则按过期结果处理。
@@ -132,28 +104,8 @@ export function useRouteArrangement({
                     });
             });
         return () => controller.abort();
-    }, [detailId, detailKey, loadCourse, attempt, versionId]);
-    const selectedPrerequisite = selected?.prerequisite_id
-        ? references.find((ref) => ref.course_id === selected.prerequisite_id)
-        : undefined;
-    // 发布校验跨阶段比较位置，前置候选与发布校验使用相同的遍历顺序。
-    const earlier = references.slice(0, selected ? references.indexOf(selected) : 0);
-    // 与 ../learning-data/validation.ts 的 validateRoute 同序判断：前置必须出现在当前
-    // 课程之前。这里只做展示提示，实际应用时 planArrangement 会拒绝仍无效的前置设置。
-    const invalidPrerequisite = Boolean(
-        selected?.prerequisite_id != null && !earlier.some((ref) => ref.course_id === selected.prerequisite_id),
-    );
+    }, [detailId, detailKey, loadCourse, attempt, hidden]);
     const used = new Set(references.map((ref) => ref.course_id));
-    // 添加候选排除已被本路线引用的课程；共享模式要求课程已发布且能读到当前内容，
-    // 本地模式要求课程未停用且至少有一个固定版本。
-    const availableCourses = courses.filter(
-        (item) =>
-            !used.has(item.course_id) &&
-            (shared
-                ? item.databaseStatus === 'active' && !!item.databaseContent
-                : item.status !== 'disabled' && item.versions.length > 0),
-    );
-
     const baseFields =
         stage && selected
             ? {
@@ -356,13 +308,13 @@ export function useRouteArrangement({
      *
      * @param transform 用户刚确认的编排转换，用于计算阶段实际包含的课程。
      */
-    function removeStage(transform: ArrangementTransform) {
+    async function removeStage(transform: ArrangementTransform) {
         const target = transform(content).stages.find((item) => item.stage_id === stage?.stage_id);
         if (!target) return;
         const message = target.courses.length
             ? '阶段内的课程引用也将移除，其他课程指向这些引用的前置关系将清空。'
             : '确定移除该阶段？';
-        if (!window.confirm(message)) return;
+        if (!(await confirmAction('移除' + target.level + '阶段？', '确认移除', { content: message }))) return;
         const removedIds = new Set(target.courses.map((item) => item.course_id));
         edit?.((value) => ({
             ...value,
@@ -422,26 +374,17 @@ export function useRouteArrangement({
         });
     }
 
-    // 三栏看板：阶段、阶段内课程、选中课程详情。三栏各自滚动，窄屏折行由
-    // route-management.css 的容器查询处理；编排字段、版本弹窗、删除确认与 guard
-    // 确认框都按状态条件挂在这里。
+    // 三栏看板共用相同的选中项和草稿保护。
     return {
         content,
         courses,
         disabled,
         readOnly,
-        shared,
         onCreateCourse,
         enableEdit,
-        onEditChapter,
         onOpenSharedCourse,
-        onEditSharedChapter,
         setStageId,
         setCourseId,
-        sharedChoice,
-        setSharedChoice,
-        versionsOpen,
-        setVersionsOpen,
         setAddingTo,
         showFieldError,
         guardAction,
@@ -455,18 +398,12 @@ export function useRouteArrangement({
         selectedIndex,
         catalog,
         displayName,
-        selectedVersion,
-        databaseCourse,
         detailId,
-        versionId,
         detailKey,
         setAttempt,
         detail,
         selectedContent,
-        selectedPrerequisite,
-        invalidPrerequisite,
         used,
-        availableCourses,
         fields,
         pending,
         maxOrder,

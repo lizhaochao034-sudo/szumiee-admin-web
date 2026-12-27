@@ -16,15 +16,29 @@ export function ColumnFilter({ label, active, children }: { label: string; activ
 }
 
 // 每个条件的移除动作沿用原页面的查询及勾选重置规则。
-export function FilterChips({ items }: { items: [string, string | undefined, () => void][] }) {
+export function FilterChips({
+    items,
+    separator = '：',
+}: {
+    items: [string, string | undefined, () => void][];
+    separator?: string;
+}) {
     const active = items.filter(([, value]) => value);
     if (!active.length) return null;
     return (
         <div className="roster-chips" role="group" aria-label="当前筛选条件">
             {active.map(([label, value, remove]) => (
-                <button type="button" key={label} onClick={remove} aria-label={'移除筛选：' + label} title={value}>
+                <button
+                    type="button"
+                    key={label + ':' + value}
+                    onClick={remove}
+                    aria-label={'移除筛选：' + label}
+                    title={value}
+                >
                     <span>
-                        {label}：{value}
+                        {label}
+                        {separator}
+                        {value}
                     </span>{' '}
                     ×
                 </button>

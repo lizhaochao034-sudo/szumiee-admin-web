@@ -3,7 +3,8 @@
 // 尚未接入正文的栏目由路由表依据 adminPages 统一渲染占位页。
 
 // 侧栏图标标识，与实际图标组件在布局层一一对应。
-export type AdminIcon = 'dashboard' | 'learning' | 'people' | 'mail' | 'certificate' | 'folder' | 'agent' | 'settings';
+export type AdminIcon =
+    'dashboard' | 'learning' | 'people' | 'mail' | 'certificate' | 'folder' | 'agent' | 'settings' | 'seat' | 'codes';
 
 // 可点击的菜单页面，path 同时作为路由与选中判定的依据。
 export type AdminPage = { kind: 'page'; path: string; title: string; icon?: AdminIcon };
@@ -17,16 +18,8 @@ export type AdminSubmenu = {
     children: readonly AdminPage[];
 };
 
-// 侧栏中的一级分组标题，用于区分工作台与管理类入口。
-type AdminSection = {
-    kind: 'section';
-    key: string;
-    title: string;
-    children: readonly (AdminPage | AdminSubmenu)[];
-};
-
-// 导航树上的任意节点，三种 kind 决定侧栏的渲染方式。
-export type AdminNavItem = AdminPage | AdminSection | AdminSubmenu;
+// 一级页面与含子页的菜单按配置顺序排列。
+export type AdminNavItem = AdminPage | AdminSubmenu;
 
 // 构造供侧栏与路由表共用的页面菜单项。
 // @param path 页面的绝对路由。
@@ -38,6 +31,7 @@ function page(path: string, title: string, icon?: AdminIcon): AdminPage {
 }
 
 export const dashboardPath = '/dashboard';
+export const codesPath = '/people/codes';
 export const learningPath = '/learning/routes';
 export const learningProgressPath = '/learning/progress';
 export const learningStudentPath = learningProgressPath + '/students/:studentId';
@@ -48,44 +42,31 @@ export const sidebarSettings = page('/settings', '个人设置', 'settings');
 export const adminNavigation: readonly AdminNavItem[] = [
     page(dashboardPath, '协会概览', 'dashboard'),
     {
-        kind: 'section',
-        key: 'workspace',
-        title: 'WORKSPACE · 工作台',
-        children: [
-            {
-                kind: 'submenu',
-                key: 'learning',
-                title: '学习管理',
-                icon: 'learning',
-                children: [page(learningPath, '学习路线'), page(learningProgressPath, '学习情况')],
-            },
-            {
-                kind: 'submenu',
-                key: 'people',
-                title: '人员管理',
-                icon: 'people',
-                children: [
-                    page('/people/members', '成员管理'),
-                    page('/people/tutors', '助教管理'),
-                    page('/people/departments', '部门管理'),
-                    page('/people/seating', '座位表管理'),
-                    page('/people/admins', '管理员管理'),
-                ],
-            },
-            page('/notices', '消息通知', 'mail'),
-        ],
+        kind: 'submenu',
+        key: 'learning',
+        title: '学习管理',
+        icon: 'learning',
+        children: [page(learningPath, '学习路线'), page(learningProgressPath, '学习情况')],
     },
     {
-        kind: 'section',
-        key: 'management',
-        title: 'MANAGEMENT · 管理',
+        kind: 'submenu',
+        key: 'people',
+        title: '人员管理',
+        icon: 'people',
         children: [
-            page('/certifications', '工程师认定', 'certificate'),
-            page('/badges', '徽章颁发', 'certificate'),
-            page('/documents', '资料管理', 'folder'),
-            page('/agents', 'Agent 管理', 'agent'),
+            page('/people/members', '成员管理'),
+            page('/people/tutors', '助教管理'),
+            page('/people/departments', '部门管理'),
+            page('/people/admins', '管理员管理'),
         ],
     },
+    page('/notices', '消息通知', 'mail'),
+    page('/certifications', '工程师认定', 'certificate'),
+    page('/badges', '徽章颁发', 'certificate'),
+    page('/people/seating', '座位表管理', 'seat'),
+    page(codesPath, '账号编码管理', 'codes'),
+    page('/documents', '资料管理', 'folder'),
+    page('/agents', 'Agent 管理', 'agent'),
 ];
 
 type PageMatch = { page: AdminPage; parents: string[]; submenuKey?: string; detailTitle?: string };
@@ -98,8 +79,7 @@ function collectPages(item: AdminNavItem): PageMatch[] {
     switch (item.kind) {
         case 'page':
             return [{ page: item, parents: [] }];
-        case 'section':
-            return item.children.flatMap(collectPages);
+
         case 'submenu':
             return item.children.map((child) => ({
                 page: child,

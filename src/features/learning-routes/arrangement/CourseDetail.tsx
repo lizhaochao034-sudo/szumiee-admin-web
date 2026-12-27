@@ -1,78 +1,68 @@
-// 展示课程章节、作业与资料。
-import SharedCourseAssignments from '../../course-library/SharedCourseAssignments';
-import LearningResourcesPanel from '../../learning-data/LearningResourcesPanel';
+// 三栏右侧的只读详情。章节在本栏内展开，返回时恢复原章节按钮的焦点。
 import { ArrowLeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import SharedCourseAssignments from '../../course-library/SharedCourseAssignments';
+import { CourseResources } from '../../course-library/CourseResources';
 import type { CourseContent } from '../../learning-data/types';
-import { Text } from './RouteText';
 
-/**
- * 展示课程章节、任务和相关资源。
- * 共享课程同时展示大作业入口；章节维护根据调用方提供的回调开放。
- *
- * @param props 课程内容、版本和章节编辑回调。
- * @returns 对应课程或当前章节的详情。
- */
-export function CourseDetail({
-    courseId,
-    shared,
-    content,
-    version,
-    openEditor,
-    editSharedChapter,
-    disabled,
-}: {
+type DetailProps = {
     courseId: string;
-    shared: boolean;
     content: CourseContent;
-    version?: number;
-    openEditor?: (chapterId: string) => void;
-    editSharedChapter?: (chapterId: string) => void;
     disabled?: boolean;
-}) {
-    const [chapterId, setChapterId] = useState<string | null>(null);
-    const chapter = content.chapters.find((item) => item.chapter_id === chapterId);
-    if (chapter)
+};
+
+// 资料和作业均只读，点击课程标题才离开路线看板。
+export function CourseDetail({ courseId, content, disabled }: DetailProps) {
+    const [chapterId, setChapterId] = useState<string>();
+    const [head, setHead] = useState<Element | null>(null);
+    const host = useRef<HTMLDivElement>(null);
+    const previous = useRef<{ id: string; scroll: number } | undefined>(undefined);
+    const chapter = content.chapters.find((row) => row.chapter_id === chapterId);
+    useLayoutEffect(() => {
+        const panel = host.current?.closest('.lr-detail');
+        const scroll = panel?.querySelector('.lr-scroll');
+        if (!panel || !scroll) return;
+        setHead(panel.querySelector('.lr-detail-head'));
+        if (chapter) {
+            scroll.scrollTop = 0;
+            host.current?.querySelector('h3')?.focus({ preventScroll: true });
+        } else if (previous.current) {
+            scroll.scrollTop = previous.current.scroll;
+            Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-chapter]'))
+                .find((btn) => btn.dataset.chapter === previous.current?.id)
+                ?.focus({ preventScroll: true });
+            previous.current = undefined;
+        }
+    }, [chapter]);
+    if (chapter) {
+        const back = (
+            <Button data-admin-back="" icon={<ArrowLeftOutlined aria-hidden />} onClick={() => setChapterId(undefined)}>
+                返回章节
+            </Button>
+        );
         return (
-            <>
-                <div className="lr-chapter-heading">
-                    <Button data-admin-back="" onClick={() => setChapterId(null)}>
-                        <ArrowLeftOutlined /> 返回章节
-                    </Button>
-                    <strong>
-                        {chapter.displayNo || '第' + chapter.no + '章'} · {chapter.name}
-                    </strong>
-                    {openEditor && (
-                        <Button disabled={disabled} onClick={() => openEditor(chapter.chapter_id)}>
-                            维护章节任务
-                        </Button>
-                    )}
-                    {editSharedChapter && (
-                        <Button disabled={disabled} onClick={() => editSharedChapter(chapter.chapter_id)}>
-                            {version === undefined ? '编辑本章任务' : '前往课程草稿'}
-                        </Button>
-                    )}
-                </div>
-                {version !== undefined && <Text type="secondary">正在查看路线引用的 v{version}</Text>}
-                {!shared && version === undefined && chapter.description && (
-                    <div className="lr-description">{chapter.description}</div>
-                )}
-                {shared && <strong>本章任务</strong>}
+            <div className="lr-inline-chapter" ref={host}>
+                {head ? createPortal(back, head) : back}
+                <h3 tabIndex={-1}>
+                    <span>第 {content.chapters.indexOf(chapter) + 1} 章</span> {chapter.name}
+                </h3>
+                <h4>
+                    本章任务 <small>{chapter.tasks.length} 项</small>
+                </h4>
                 {chapter.tasks.length ? (
                     <ol className="lr-tasks">
-                        {chapter.tasks.map((task, index) => (
+                        {chapter.tasks.map((task, i) => (
                             <li key={task.task_id}>
-                                <span className="lr-number" aria-hidden={version !== undefined}>
-                                    {task.displayNo || (version === undefined ? task.no : index + 1)}
-                                </span>
+                                <span className="lr-number">{String(i + 1).padStart(2, '0')}</span>
                                 <div>
-                                    <Text strong>{task.name}</Text>
+                                    <strong>{task.name}</strong>
                                     <div>
-                                        <Text type="secondary">
-                                            预计 {task.estimated_minutes} 分钟 ·{' '}
-                                            {task.counts_toward_progress ? '计入进度' : '不计入进度'}
-                                        </Text>
+                                        {task.estimated_minutes > 0
+                                            ? '预计 ' + task.estimated_minutes + ' 分钟'
+                                            : '未填写时长'}{' '}
+                                        · {task.counts_toward_progress ? '计入进度' : '不计入进度'}
                                     </div>
                                     {task.description && <div className="lr-description">{task.description}</div>}
                                 </div>
@@ -80,49 +70,51 @@ export function CourseDetail({
                         ))}
                     </ol>
                 ) : (
-                    <Text type="secondary">本章暂无任务</Text>
+                    <p>本章暂无任务</p>
                 )}
-                {shared && <LearningResourcesPanel courseId={courseId} content={content} chapter={chapter} />}
-            </>
+                <CourseResources
+                    chapter
+                    items={[...(chapter.references ?? []), ...(chapter.library_materials ?? [])]}
+                />
+            </div>
         );
+    }
     return (
         <>
+            <div hidden ref={host} />
+            <CourseResources items={content.materials ?? []} notes={content.material_notes} />
             <div className="lr-chapter-heading">
                 <strong>课程章节</strong>
             </div>
             {content.chapters.length ? (
                 <div className="lr-chapters">
-                    {content.chapters.map((item) => (
+                    {content.chapters.map((row, index) => (
                         <button
-                            key={item.chapter_id}
+                            key={row.chapter_id}
+                            data-chapter={row.chapter_id}
                             type="button"
                             disabled={disabled}
-                            onClick={() => (openEditor ? openEditor(item.chapter_id) : setChapterId(item.chapter_id))}
+                            onClick={(event) => {
+                                previous.current = {
+                                    id: row.chapter_id,
+                                    scroll: event.currentTarget.closest('.lr-scroll')?.scrollTop ?? 0,
+                                };
+                                setChapterId(row.chapter_id);
+                            }}
                         >
-                            <span className="lr-number" aria-hidden={version !== undefined}>
-                                {item.displayNo || item.no}
-                            </span>
-                            <strong>{item.name}</strong>
-                            <small>{item.tasks.length}项任务</small>
+                            <span className="lr-number">{index + 1}</span>
+                            <strong>{row.name}</strong>
+                            <small>{row.tasks.length}项任务</small>
                             <RightOutlined aria-hidden />
                         </button>
                     ))}
                 </div>
             ) : (
-                <Text type="secondary">暂无章节</Text>
+                <p>暂无章节</p>
             )}
-            {content.description && (
-                <details className="lr-course-description">
-                    <summary>课程说明</summary>
-                    <div className="lr-description">{content.description}</div>
-                </details>
-            )}
-            {shared && (
-                <div className="lr-course-extras">
-                    <SharedCourseAssignments courseId={courseId} readOnly />
-                    <LearningResourcesPanel courseId={courseId} content={content} collapsible />
-                </div>
-            )}
+            <div className="lr-course-extras">
+                <SharedCourseAssignments courseId={courseId} readOnly />
+            </div>
         </>
     );
 }

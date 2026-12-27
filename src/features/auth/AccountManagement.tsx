@@ -1,6 +1,7 @@
 // 成员名单与开户共用入口，管理员目录继续独立渲染。
-import { SearchOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Input } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Checkbox } from 'antd';
+import { AdminSearchInput } from '../../shared/AdminSearchInput';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DirectoryHeading } from '../organizations/DirectorySummary';
 import { useResource } from '../organizations/data';
@@ -252,17 +253,16 @@ function MemberDirectory() {
                 <Card className="member-list-card">
                     <div className="member-list-toolbar">
                         <div className="member-list-search">
-                            <Input
-                                allowClear
+                            <AdminSearchInput
                                 aria-label="搜索姓名、账号"
                                 placeholder="搜索姓名、账号"
-                                prefix={<SearchOutlined />}
                                 value={text}
-                                onChange={(e) => {
-                                    setText(e.target.value);
-                                    if (!e.target.value) applySearch('');
+                                onQuery={(value) => {
+                                    setText(value);
+                                    if (!value) applySearch('');
                                 }}
-                                onPressEnter={() => applySearch(text)}
+                                onSearch={applySearch}
+                                searchLabel="搜索成员"
                             />
                         </div>
                         <div className="member-list-controls">
@@ -283,12 +283,13 @@ function MemberDirectory() {
                         </div>
                     </div>
                     {(search || Object.values(filters).some((items) => items.length)) && (
-                        <div className="member-active-filters">
+                        <div className="member-active-filters" role="group" aria-label="当前筛选条件">
                             {search && <button onClick={() => applySearch('')}>搜索：{search} ×</button>}
                             {Object.entries(filters).map(([key, items]) =>
                                 items.map((item) => (
                                     <button
                                         key={key + item}
+                                        aria-label={'移除' + labels[key] + '：' + (options[key]?.[item] ?? item)}
                                         onClick={() =>
                                             apply(
                                                 key,

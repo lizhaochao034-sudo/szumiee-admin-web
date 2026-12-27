@@ -1,6 +1,10 @@
 // 展示可在不同目录打开的正式成员档案。
-import { useEffect, useState } from 'react';
-import { Avatar, Alert, Button, Input, Modal, Select, Space, Spin } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { Avatar, Alert, Button, Input, Space, Spin } from 'antd';
+import { AdminModal as Modal } from '../../shared/AdminModal';
+import { AdminSelect as Select } from '../../shared/AdminSelect';
+import { usePageLeave } from '../../shared/usePageLeave';
+import { useAdminConfirm } from '../../shared/useAdminConfirm';
 import { CalendarOutlined } from '@ant-design/icons';
 import { generatePath, Link } from 'react-router';
 import { learningStudentPath } from '../../app/navigation';
@@ -81,6 +85,13 @@ function MemberDetail({ accountId, onClose, startAtReset, assistant, scope, pref
     const [seatActionTarget, setSeatActionTarget] = useState<HTMLSpanElement | null>(null);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
+    const editButton = useRef<HTMLButtonElement>(null);
+    const previousMode = useRef(mode);
+    useEffect(() => {
+        if (previousMode.current === 'edit' && mode === 'view' && !saving)
+            editButton.current?.focus({ preventScroll: true });
+        if (!saving) previousMode.current = mode;
+    }, [mode, saving]);
 
     useEffect(() => {
         if (mode !== 'view') return;
@@ -94,17 +105,6 @@ function MemberDetail({ accountId, onClose, startAtReset, assistant, scope, pref
             });
         return () => controller.abort();
     }, [mode, path, revision]);
-
-    if (mode === 'reset')
-        return (
-            <AccountDetail
-                kind="members"
-                endpoint={'/api/auth/' + path}
-                startAtReset
-                onClose={onClose}
-                onBack={() => setMode(scope && draft ? 'edit' : 'view')}
-            />
-        );
 
     function startEdit() {
         if (!member) return;
@@ -121,8 +121,8 @@ function MemberDetail({ accountId, onClose, startAtReset, assistant, scope, pref
         setMode('edit');
     }
 
-    function cancelEdit() {
-        if (saving) return;
+    async function cancelEdit() {
+        if (saving || (dirty && !(await ask('放弃未保存的成员资料修改？')))) return;
         setDraft(undefined);
         setAssociationDraft(undefined);
         setSaveError('');
@@ -142,6 +142,20 @@ function MemberDetail({ accountId, onClose, startAtReset, assistant, scope, pref
     const associationChanged = Boolean(
         scope !== 'camp' && member && associationDraft && associationDraft !== member.association_status,
     );
+
+    const dirty = mode === 'edit' && Boolean(changes.length || trainingChanged || associationChanged);
+    const ask = useAdminConfirm();
+    usePageLeave(dirty, saving);
+    if (mode === 'reset')
+        return (
+            <AccountDetail
+                kind="members"
+                endpoint={'/api/auth/' + path}
+                startAtReset
+                onClose={onClose}
+                onBack={() => setMode(scope && draft ? 'edit' : 'view')}
+            />
+        );
 
     async function saveProfile() {
         if (!member || !draft || saving || (!changes.length && !associationChanged && !trainingChanged) || invalidDraft)
@@ -212,7 +226,7 @@ function MemberDetail({ accountId, onClose, startAtReset, assistant, scope, pref
                 <Button
                     type="primary"
                     autoInsertSpace={scope ? false : undefined}
-                    disabled={(!changes.length && !associationChanged && !trainingChanged) || invalidDraft}
+                    disabled={saving || (!changes.length && !associationChanged && !trainingChanged) || invalidDraft}
                     loading={saving}
                     onClick={() => void saveProfile()}
                 >
@@ -226,7 +240,12 @@ function MemberDetail({ accountId, onClose, startAtReset, assistant, scope, pref
                         <span className="member-profile-seat-action" ref={setSeatActionTarget} />
                     )}
                     {mayEdit && (
-                        <Button type="primary" disabled={!member.revision || saving} onClick={startEdit}>
+                        <Button
+                            ref={editButton}
+                            type="primary"
+                            disabled={!member.revision || saving}
+                            onClick={startEdit}
+                        >
                             编辑资料
                         </Button>
                     )}
@@ -380,21 +399,15 @@ function Profile({
         memberFields.push([
             '协会状态',
             draft ? (
-                <select
+                <Select
                     aria-label="协会状态"
                     disabled={saving}
-                    value={associationDraft === 'non_association' ? '' : (associationDraft ?? '')}
-                    onChange={(event) => onAssociationChange(event.target.value as Member['association_status'])}
-                >
-                    <option disabled value="">
-                        请选择
-                    </option>
-                    {Object.entries(association).map(([value, label]) => (
-                        <option value={value} key={value}>
-                            {label}
-                        </option>
-                    ))}
-                </select>
+                    virtual={false}
+                    value={associationDraft === 'non_association' ? undefined : associationDraft}
+                    placeholder="请选择"
+                    options={Object.entries(association).map(([value, label]) => ({ value, label }))}
+                    onChange={(value) => onAssociationChange(value as Member['association_status'])}
+                />
             ) : (
                 association[member.association_status ?? '']
             ),
@@ -404,21 +417,17 @@ function Profile({
         [
             camp ? '参训状态' : '培训状态',
             draft ? (
-                <select
+                <Select
                     aria-label={camp ? '参训状态' : '培训状态'}
                     disabled={saving || camp}
-                    value={camp ? (annualStatus ?? '') : trainingDraft}
-                    onChange={(event) => setTrainingDraft(event.target.value)}
-                >
-                    <option disabled value="">
-                        {camp ? '年度参训接口待接入' : '请选择'}
-                    </option>
-                    {Object.entries(camp ? participation : training).map(([value, label]) => (
-                        <option value={value} key={value}>
-                            {label}
-                        </option>
-                    ))}
-                </select>
+                    value={(camp ? annualStatus : trainingDraft) || undefined}
+                    placeholder={camp ? '年度参训接口待接入' : '请选择'}
+                    options={Object.entries(camp ? participation : training).map(([value, label]) => ({
+                        value,
+                        label,
+                    }))}
+                    onChange={setTrainingDraft}
+                />
             ) : camp ? (
                 campStatus(member, year)
             ) : (

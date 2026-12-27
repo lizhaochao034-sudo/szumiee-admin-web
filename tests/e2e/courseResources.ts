@@ -15,16 +15,16 @@ export async function openCourseDetail(
         course_id: 'course-1',
         name: '回归课程',
         description: null,
-        status: 'draft',
+        status: 'active',
         updated_at: '2026-01-02T00:00:00Z',
-        chapter_count: 0,
+        chapter_count: 1,
     };
     const draft = {
         ...course,
         draft_revision: 'a'.repeat(64),
         level: null,
         periods: [],
-        chapters: [],
+        chapters: [{ name: '第一章', chapter_id: 'c1', no: '1', tasks: [] }],
         materials: [],
         material_notes: null,
     };
@@ -33,7 +33,19 @@ export async function openCourseDetail(
         'routes?*': empty,
         'courses?*': { items: [course], next_offset: null },
         'courses/course-1': draft,
-        'courses/course-1/versions*': empty,
+        'courses/course-1/versions?*': {
+            ...empty,
+            items: [
+                {
+                    course_id: course.course_id,
+                    name: course.name,
+                    draft_revision: draft.draft_revision,
+                    status: 'published',
+                    version_id: '00000000-0000-4000-8000-000000000001',
+                    version_number: 1,
+                },
+            ],
+        },
     };
 
     await page.route('**/api/auth/me', (route) =>
@@ -58,6 +70,6 @@ export async function openCourseResources(page: Page) {
 
     await page.getByRole('button', { name: '编辑课程', exact: true }).click();
     await page.getByLabel('课程名称', { exact: true }).fill('未保存课程名');
-    await page.getByText('课程资源设置', { exact: true }).click();
+
     return draft;
 }

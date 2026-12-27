@@ -1,653 +1,505 @@
-/**
- * @fileoverview 共享路线的适用成员名单弹窗：搜索成员、暂存增删、确认跨路线转入并处理版本冲突。
- *
- * 读写全部经 ../learning-data/sharedRoutePublication.ts（读取名单、搜索成员、保存名单）；
- * 保存时携带名单 revision 与新增学员的原始归属，由服务端做并发校验，冲突后要求重新读取
- * 名单再核对。保存成功把服务端返回的名单回传外层 SharedRouteManagement。
- */
-
-import { Alert, Button, Empty, Input, Modal, Select, Space, Spin, Table, Tag, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+// 适用成员在独立子页编辑。筛选、页内勾选和最终待保存名单相互独立。
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Spin } from 'antd';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { AdminColumnFilter } from '../../shared/AdminColumnFilter';
+import { AdminModal } from '../../shared/AdminModal';
+import { AdminSearchInput } from '../../shared/AdminSearchInput';
+import { Pagination } from '../../shared/Pagination';
+import { belongs } from '../auth/memberRoster';
 import {
-    MAX_ROUTE_RECIPIENTS,
-    sharedRoutePublication,
-    type SharedRouteRecipients,
-    type SharedStudentAssignment,
-} from '../learning-data/sharedRoutePublication';
+    memberFields,
+    memberValues,
+    useMemberMajors,
+    useRouteMembers,
+    type Field,
+    type Member,
+    type Reader,
+} from './hooks/useRouteMembers';
+import './route-members.css';
 
-/**
- * 取成员当前归属路线的展示名称。
- *
- * 服务端只保证 route_id 存在，名称可能缺失，此时回退为标识，避免确认表出现空白单元格。
- *
- * @param student 包含当前分配路线的成员记录。
- * @returns 路线名称，缺失时为路线标识。
- */
-function assignmentName(student: SharedStudentAssignment) {
-    return student.route_name || student.route_id;
-}
+const pageSize = 20;
+const scopeLabels = { all: '全部成员', here: '本路线成员', changed: '待变更成员' };
+const fields = Object.keys(memberFields) as Field[];
+type Scope = keyof typeof scopeLabels;
 
-const emptyFilters = { school: '', grade: '', department: '', identity: '' };
-
-const identityLabels: Record<string, string> = {
-    student: '学员',
-    lecturer: '讲师',
-    ta: '助教',
-    department_head: '部长',
-    department_officer: '部门干事',
-    camp_leader: '组长',
-    mgmt: '管理成员',
-};
-
-function identityLabel(value: string) {
-    return identityLabels[value] ?? value;
-}
-
-/**
- * 维护共享路线的适用成员名单。
- *
- * 增删先暂存在本地，保存时用名单版本和新增学员的原始归属做并发校验；把学员从其他路线
- * 转入会先切到确认视图。保存成功后回传服务端名单并关闭弹窗，失败则禁止继续编辑，
- * 直到重新读取名单。
- *
- * @param props 路线标识与名称、关闭回调以及服务端名单回传回调。
- */
-export default function SharedRouteRecipientsDialog({
-    canWrite,
-    routeId,
-    routeName,
-    onClose,
-    onRead,
-}: {
-    canWrite: boolean;
-    routeId: string;
-    routeName: string;
-    onClose: () => void;
-    onRead: (state: SharedRouteRecipients, message?: string) => void;
-}) {
+// 仅当前范围和当前页可勾选。切换来源后，其他来源的待转入、待移出仍参与最终总数。
+export default function SharedRouteRecipientsDialog(props: Reader) {
+    const { routeName, routeId, canWrite, onClose } = props;
+    const {
+        base,
+        all,
+        current,
+        changes,
+        changed,
+        incoming,
+        outgoing,
+        transfers,
+        selected,
+        live,
+        dialog,
+        setDialog,
+        change,
+        isLocked,
+        canSave,
+        save,
+        error,
+        notice,
+        loading,
+        saving,
+        limit,
+        retry,
+        back,
+    } = useRouteMembers(props);
+    const [camp, setCamp] = useState(false);
+    const [scope, setScope] = useState<Scope>('all');
     const [query, setQuery] = useState('');
-    const [result, setResult] = useState<{ query: string; students?: SharedStudentAssignment[]; error?: string }>();
-    const [base, setBase] = useState<SharedRouteRecipients>();
-    const [additions, setAdditions] = useState<SharedStudentAssignment[]>([]);
-    const [removedIds, setRemovedIds] = useState<string[]>([]);
-    const [confirmTransfers, setConfirmTransfers] = useState(false);
-    const [error, setError] = useState<string>();
-    const [saving, setSaving] = useState(false);
-    const [loading, setLoading] = useState(true);
-    const [needsReload, setNeedsReload] = useState(false);
-    const [reload, setReload] = useState(0);
-    const [searchRevision, setSearchRevision] = useState(0);
-    const [filters, setFilters] = useState(emptyFilters);
-    const search = query.trim();
-    // 只有搜索词与当前关键词一致的结果才可用，避免旧关键词的响应串台。
-    // 没有候选搜索权限时沿用原错误区，避免发送必定被拒绝的请求。
-    const current: typeof result = !canWrite
-        ? { query: search, error: '当前管理员无权搜索学员账号' }
-        : result?.query === search
-          ? result
-          : undefined;
-    const baseIds = new Set(base?.students.map(({ student_id }) => student_id));
-    const pendingById = new Map(additions.map((student) => [student.student_id, student]));
-    // 已选名单 = 原名单剔除待删除项 + 待添加项，保持原有顺序。
-    const selected = [
-        ...(base?.students.filter(({ student_id }) => !removedIds.includes(student_id)) ?? []),
-        ...additions,
-    ];
-    const selectedIds = new Set(selected.map(({ student_id }) => student_id));
-    // 有任何增删即视为未保存，保存按钮据此启用。
-    const dirty = additions.length > 0 || removedIds.length > 0;
-    // 只有发布过的名单才带发布时间，跨路线转入要求路线已发布。
-    const live = Boolean(base?.published_at);
-    // 已在名单中的学员不算转入，只有新增学员可能来自其他路线。
-    const transfers = additions.filter(isTransfer);
-    // 需要重读名单时禁用编辑，避免在缺少最新版本的情况下继续修改。
-    const editsDisabled = saving || needsReload;
-    const remaining = MAX_ROUTE_RECIPIENTS - selectedIds.size;
-    const atLimit = remaining <= 0;
-    const allCandidates = current?.students ?? [];
-    const filterOptions = [
-        ['school', '学校', allCandidates.map((student) => student['school'] || '未填写学校')],
-        ['grade', '年级', allCandidates.map((student) => student['grade'] || '未填写年级')],
-        [
-            'department',
-            '部门',
-            allCandidates.flatMap((student) => [
-                student['department'] || '未填写部门',
-                ...(student['camp_departments'] ?? []),
-            ]),
-        ],
-        ['identity', '身份', allCandidates.flatMap((student) => student['identities'] ?? [])],
-    ] as const;
-    const candidates = allCandidates.filter(
-        (student) =>
-            (!filters.school || (student.school || '未填写学校') === filters.school) &&
-            (!filters.grade || (student.grade || '未填写年级') === filters.grade) &&
-            (!filters['department'] ||
-                (student['department'] || '未填写部门') === filters['department'] ||
-                (student['camp_departments'] ?? []).includes(filters['department'])) &&
-            (!filters.identity || (student.identities ?? []).includes(filters.identity)),
+    const [filters, setFilters] = useState<Partial<Record<Field, string[]>>>({});
+    const [page, setPage] = useState(1);
+    const [checked, setChecked] = useState<string[]>([]);
+    const [filterMajors, setFilterMajors] = useState(false);
+    const card = useRef<HTMLDivElement>(null);
+    const alert = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const container = document.querySelector('[data-admin-scroll]');
+        const previous = container?.scrollTop ?? 0;
+        container?.scrollTo({ top: 0 });
+        return () => container?.scrollTo({ top: previous });
+    }, []);
+    useLayoutEffect(() => {
+        if (error) alert.current?.scrollIntoView({ block: 'center' });
+    }, [error]);
+
+    const source = all.filter((row) => row.record && belongs(row.record, camp ? 'camp' : 'association'));
+    const matches = source.filter(
+        (row) =>
+            (scope === 'all' || (scope === 'here' ? current.has(row.student_id) : changes.has(row.student_id))) &&
+            [row.name, row.account].some((value) =>
+                value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+            ) &&
+            fields.every(
+                (key) =>
+                    key === 'major' ||
+                    !filters[key]?.length ||
+                    memberValues(row, key, camp).some((value) => filters[key]?.includes(value)),
+            ),
     );
-    const addable = candidates.filter(
-        (student) =>
-            !selectedIds.has(student.student_id) && (baseIds.has(student.student_id) || live || !isTransfer(student)),
+    const top = (Math.min(Math.max(Math.ceil(matches.length / pageSize), 1), page) - 1) * pageSize;
+    const majors = useMemberMajors(filterMajors ? source : matches.slice(top, top + pageSize), !loading);
+    function values(row: Member, key: Field) {
+        const major = majors.values.get(row.student_id);
+        return key === 'major' && major ? [major] : memberValues(row, key, camp);
+    }
+    const rows = matches.filter(
+        (row) => !filters.major?.length || values(row, 'major').some((v) => filters.major!.includes(v)),
     );
-    const exceedsLimit = addable.length > remaining;
-    const blockBatch = editsDisabled || !addable.length || exceedsLimit;
-    const removable = candidates.filter((student) => selectedIds.has(student.student_id));
-    const lock = useRef(false);
-    // 用 ref 转发最新的 onRead，避免回调变化重跑名单读取。
-    const readCallback = useRef(onRead);
-
-    useEffect(() => {
-        readCallback.current = onRead;
-    }, [onRead]);
-    // 路线变化或重读计数变化时重新拉取名单，卸载即取消在途请求。
-    useEffect(() => {
-        const controller = new AbortController();
-        // 读取结果同时写入基线并通知外层，弹窗与工作区共用同一份名单。
-        void sharedRoutePublication
-            .getRecipients(routeId, controller.signal)
-            .then((state) => {
-                if (controller.signal.aborted) return;
-                setBase(state);
-                setLoading(false);
-                readCallback.current(state);
-            })
-            .catch((cause: unknown) => {
-                if (controller.signal.aborted) return;
-                setError(cause instanceof Error ? cause.message : '无法读取已保存名单。');
-                setLoading(false);
-            });
-        return () => controller.abort();
-    }, [routeId, reload]);
-
-    useEffect(() => {
-        // 候选搜索要求路线写权限，普通只读账号只请求现有名单。
-        if (!canWrite) return;
-
-        const controller = new AbortController();
-        // 250ms 防抖，避免逐字输入触发大量请求。
-        const timer = window.setTimeout(() => {
-            void sharedRoutePublication
-                .searchStudents(search, controller.signal)
-                .then((students) => {
-                    if (!controller.signal.aborted) setResult({ query: search, students });
-                })
-                .catch((cause: unknown) => {
-                    if (!controller.signal.aborted)
-                        setResult({ query: search, error: cause instanceof Error ? cause.message : '无法搜索学员。' });
-                });
-        }, 250);
-        // 关键词变化时清除定时器并取消在途请求，丢弃迟到的搜索结果。
-        return () => {
-            window.clearTimeout(timer);
-            controller.abort();
-        };
-    }, [search, searchRevision, canWrite]);
-
-    /**
-     * 丢弃暂存名单并重新读取服务端状态。
-     *
-     * 有本地改动时先征得确认；同时重置搜索与重试计数，保证名单与搜索结果都基于最新版本。
-     */
-    function reloadRecipients() {
-        if (dirty && !window.confirm('重新读取将放弃本次名单修改。继续？')) return;
-        setBase(undefined);
-        setAdditions([]);
-        setRemovedIds([]);
-        setResult(undefined);
-        setSearchRevision((value) => value + 1);
-        setError(undefined);
-        setNeedsReload(false);
-        setLoading(true);
-        setReload((value) => value + 1);
-    }
-
-    /**
-     * 判断候选学员是否会从其他路线转入。
-     *
-     * 已分配给当前路线或尚未分配的学员都不算转入。
-     *
-     * @param student 带当前归属的候选学员。
-     * @returns 学员已归属其他路线时为真。
-     */
-    function isTransfer(student: SharedStudentAssignment) {
-        return student.route_id !== null && student.route_id !== routeId;
-    }
-
-    /**
-     * 把候选学员纳入待保存名单。
-     *
-     * 恢复原名单中的学员只撤销删除标记；未发布的路线暂不允许跨路线转入。
-     *
-     * @param student 要加入的学员及选择时看到的归属。
-     */
-    function select(student: SharedStudentAssignment) {
-        const id = student.student_id;
-        if (!canWrite || editsDisabled || atLimit || selectedIds.has(id)) return;
-        if (baseIds.has(id)) {
-            setRemovedIds((ids) => ids.filter((removedId) => removedId !== id));
-        } else if (live || !isTransfer(student)) {
-            setAdditions((list) => (list.some(({ student_id }) => student_id === id) ? list : [...list, student]));
-        }
-    }
-
-    /**
-     * 将学员从待保存名单中移除。
-     *
-     * 原名单中的学员只打删除标记，新增学员直接撤销加入，撤销后与服务端状态一致。
-     *
-     * @param id 要移除的学员标识。
-     */
-    function remove(id: string) {
-        if (!canWrite || editsDisabled) return;
-        if (baseIds.has(id)) setRemovedIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
-        else setAdditions((list) => list.filter(({ student_id }) => student_id !== id));
-    }
-
-    /**
-     * 提交选定名单并处理版本冲突。
-     *
-     * 有跨路线转入时先切到确认视图，确认后才真正提交；请求携带名单版本和新增学员的原始归属。
-     * 失败时清空确认状态并要求重新读取名单。
-     *
-     * @returns 保存流程结束后的 Promise；需要二次确认时提前返回。
-     */
-    async function save() {
-        // 没有基线、没有改动或正处于不可编辑状态时不提交。
-        if (!canWrite || editsDisabled || !base || !dirty || loading || lock.current || remaining < 0) return;
-        if (transfers.length > 0) {
-            if (!live) return;
-            // 未发布的路线不能接收其他路线转入的学员。
-            if (!confirmTransfers) {
-                setConfirmTransfers(true);
-                return;
-            }
-        }
-        lock.current = true;
-        setSaving(true);
-        setError(undefined);
-        try {
-            // 用加入名单时看到的归属做并发校验，不以之后的搜索结果覆盖。
-            const expectedAssignments = Object.fromEntries(
-                additions.map(({ student_id, route_id }) => [student_id, route_id]),
-            );
-            const state = await sharedRoutePublication.saveRecipients(
-                routeId,
-                [...selectedIds],
-                base.revision,
-                expectedAssignments,
-            );
-            onRead(state, '适用成员名单已保存。');
-            onClose();
-        } catch (cause) {
-            setConfirmTransfers(false);
-            // 冲突或失败后禁止继续编辑，直到用户重新读取名单。
-            setNeedsReload(true);
-            setError(cause instanceof Error ? cause.message : '无法保存名单，请重新读取后核对。');
-        } finally {
-            lock.current = false;
-            setSaving(false);
-        }
-    }
+    const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    const active = Math.min(page, pages);
+    const offset = (active - 1) * pageSize;
+    const visible = rows.slice(offset, offset + pageSize);
+    const available = visible.filter((row) => !isLocked(row));
+    const picked = available.filter((row) => checked.includes(row.student_id));
+    const canAdd = picked.filter((row) => !current.has(row.student_id) && !changes.has(row.student_id));
+    const canDrop = picked.filter((row) => current.has(row.student_id) && !changes.has(row.student_id));
+    const canUndo = picked.filter((row) => changes.has(row.student_id));
+    const reset = () => {
+        setChecked([]);
+        setPage(1);
+    };
+    const clear = () => {
+        setFilters({});
+        setQuery('');
+        setScope('all');
+        setFilterMajors(false);
+        reset();
+    };
+    const apply = (key: Field, selection: string[]) => {
+        setFilters({ ...filters, [key]: selection });
+        reset();
+    };
+    const mark = (list: Member[], undo = false) => {
+        change(list, undo);
+        setChecked([]);
+    };
+    const scopeName = camp ? '卓工训练营成员' : '深大协会成员';
+    const hasFilter = !!query || fields.some((key) => filters[key]?.length);
+    const missing = all.some((row) => !row.record);
+    const savingList = dialog === 'save';
 
     return (
-        <Modal
-            open
-            centered
-            width={1040}
-            className="lr-recipient-modal"
-            title={confirmTransfers ? '确认转入成员' : '适用成员'}
-            cancelText={confirmTransfers ? '返回名单' : '取消'}
-            okText={confirmTransfers ? '确认转入并保存' : '保存名单'}
-            onCancel={saving ? undefined : confirmTransfers ? () => setConfirmTransfers(false) : onClose}
-            onOk={() => void save()}
-            confirmLoading={saving}
-            closable={!saving}
-            keyboard={!saving}
-            mask={{ closable: false }}
-            cancelButtonProps={{ disabled: saving }}
-            okButtonProps={{
-                className: 'admin-primary-gradient',
-                disabled: !dirty || loading || editsDisabled || remaining < 0 || (!live && transfers.length > 0),
-            }}
-        >
-            {confirmTransfers ? (
-                <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+        <section aria-label="适用成员" className="lr-members-page">
+            <header className="rm-top">
+                <h1>适用成员</h1>
+                <Button data-admin-back="" icon={<ArrowLeftOutlined aria-hidden />} disabled={saving} onClick={back}>
+                    返回学习路线
+                </Button>
+            </header>
+            <div className="rm-source">
+                <div>
+                    当前路线 <strong>{routeName}</strong>
+                    {base && <span className="rm-badge">{live ? '已发布' : '未发布'}</span>}
+                </div>
+                <div role="group" className="rm-switch rm-origin" aria-label="成员来源">
+                    {['深大协会成员', '卓工训练营成员'].map((title, index) => (
+                        <Button
+                            type={scopeName === title ? 'primary' : 'text'}
+                            key={title}
+                            aria-pressed={scopeName === title}
+                            onClick={() => {
+                                if (camp !== Boolean(index)) {
+                                    setCamp(Boolean(index));
+                                    clear();
+                                }
+                            }}
+                        >
+                            {title}
+                        </Button>
+                    ))}
+                </div>
+            </div>
+            <div ref={alert} hidden={!error && !notice && !missing && !majors.failed}>
+                {error && (
                     <Alert
-                        showIcon
-                        type="warning"
-                        title={
-                            <>
-                                保存后，以下 {transfers.length} 名学员将从原路线名单移出，改为访问「
-                                {routeName || '未命名路线'}
-                                」的已发布内容。原路线如已发布，学员将失去其访问权限。已有学习进度记录会保留。
-                            </>
+                        type="error"
+                        title={error}
+                        action={
+                            <Button
+                                onClick={() => {
+                                    setChecked([]);
+                                    retry();
+                                }}
+                            >
+                                重新读取
+                            </Button>
                         }
                     />
-                    {/* 改派确认表逐行显示学员与原路线，供提交前核对。 */}
-                    <Table
-                        size="small"
-                        rowKey="student_id"
-                        pagination={false}
-                        scroll={{ y: 240, x: 420 }}
-                        dataSource={transfers}
-                        columns={[
-                            { title: '姓名', dataIndex: 'name' },
-                            { title: '账号', dataIndex: 'account' },
-                            { title: '转出路线', render: (_, student) => assignmentName(student) },
-                        ]}
+                )}
+                {notice && <Alert type="info" title={notice} />}
+                {missing && <Alert type="warning" title="部分成员未取得所属分类，名单总数仍包含这些成员。" />}
+                {majors.failed && (
+                    <Alert
+                        type="warning"
+                        title="部分专业暂时无法读取。"
+                        action={<Button onClick={majors.reload}>重试</Button>}
                     />
-                </Space>
-            ) : (
-                <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-                    <Typography.Text strong>{routeName}</Typography.Text>
-                    {loading && <Spin />}
-                    {error && (
-                        <Alert
-                            showIcon
-                            type="error"
-                            title={error}
-                            action={
-                                <Button disabled={saving} size="small" onClick={reloadRecipients}>
-                                    重新读取名单
-                                </Button>
-                            }
-                        />
-                    )}
-                    {base && (
+                )}
+            </div>
+            <div className="rm-card" ref={card}>
+                <div className="rm-toolbar">
+                    <AdminSearchInput
+                        value={query}
+                        aria-label="搜索姓名或账号"
+                        placeholder="搜索姓名、账号"
+                        onQuery={(value) => {
+                            setQuery(value);
+                            reset();
+                        }}
+                    />
+                    <div className="rm-switch" role="group" aria-label="成员范围">
+                        {(Object.keys(scopeLabels) as Scope[]).map((key) => (
+                            <Button
+                                key={key}
+                                type={scope === key ? 'primary' : 'text'}
+                                aria-pressed={scope === key}
+                                onClick={() => {
+                                    setScope(key);
+                                    reset();
+                                }}
+                            >
+                                {scopeLabels[key]}
+                            </Button>
+                        ))}
+                    </div>
+                    {picked.length > 0 && (
                         <>
-                            <Input
-                                allowClear
-                                value={query}
-                                disabled={editsDisabled}
-                                aria-label="按姓名或账号搜索成员"
-                                placeholder="按姓名或账号搜索成员"
-                                onChange={(event) => {
-                                    // 换了关键词就丢弃旧结果，表格回到加载态。
-                                    if (event.target.value.trim() !== search) setResult(undefined);
-                                    setQuery(event.target.value);
-                                }}
-                            />
-                            <>
-                                {current?.students && (
-                                    <>
-                                        <div className="lr-recipient-filters" aria-label="成员筛选">
-                                            {filterOptions.map(([key, label, values]) => (
-                                                <label key={key}>
-                                                    <span>{label}</span>
-                                                    <Select
-                                                        allowClear
-                                                        showSearch
-                                                        optionFilterProp="label"
-                                                        size="small"
-                                                        value={filters[key] || undefined}
-                                                        placeholder={'全部' + label}
-                                                        aria-label={label + '筛选'}
-                                                        options={[...new Set(values)]
-                                                            .sort((a, b) => a.localeCompare(b, 'zh-CN'))
-                                                            .map((value) => ({
-                                                                value,
-                                                                label:
-                                                                    key === 'identity' ? identityLabel(value) : value,
-                                                            }))}
-                                                        onChange={(value) =>
-                                                            setFilters((previous) => ({
-                                                                ...previous,
-                                                                [key]: value || '',
-                                                            }))
-                                                        }
-                                                    />
-                                                </label>
-                                            ))}
-                                            <Button
-                                                size="small"
-                                                type="link"
-                                                disabled={!Object.values(filters).some(Boolean)}
-                                                onClick={() => setFilters(emptyFilters)}
-                                            >
-                                                清除筛选
-                                            </Button>
-                                        </div>
-                                        <Space wrap>
-                                            <Button
-                                                disabled={blockBatch}
-                                                onClick={() => {
-                                                    if (!exceedsLimit) addable.forEach(select);
-                                                }}
-                                            >
-                                                指定当前筛选结果 · {addable.length} 人
-                                            </Button>
-                                            <Button
-                                                data-admin-remove
-                                                disabled={editsDisabled || removable.length === 0}
-                                                onClick={() => {
-                                                    removable.forEach(({ student_id }) => remove(student_id));
-                                                }}
-                                            >
-                                                移出当前筛选结果 · {removable.length} 人
-                                            </Button>
-                                        </Space>
-                                    </>
-                                )}
-                                {current?.error ? (
-                                    <Alert
-                                        showIcon
-                                        type="error"
-                                        title={current.error}
-                                        action={
-                                            <Button
-                                                size="small"
-                                                onClick={() => {
-                                                    setResult(undefined);
-                                                    setSearchRevision((value) => value + 1);
-                                                }}
-                                            >
-                                                重试搜索
-                                            </Button>
-                                        }
-                                    />
-                                ) : (
-                                    <Table
-                                        size="small"
-                                        rowKey="student_id"
-                                        pagination={false}
-                                        scroll={{ y: 260, x: 860 }}
-                                        loading={!current}
-                                        dataSource={current?.students ?? []}
-                                        locale={{ emptyText: '未找到符合条件的学员' }}
-                                        columns={[
-                                            // 搜索结果列按学员绑定、路线归属和发布状态决定单元格及添加动作。
-                                            {
-                                                title: '成员',
-                                                render: (_, student) => (
-                                                    <>
-                                                        {student.name}
-                                                        {student.linked === false && (
-                                                            <div>
-                                                                <Typography.Text type="secondary">
-                                                                    服务平台账号待绑定
-                                                                </Typography.Text>
-                                                            </div>
-                                                        )}
-                                                    </>
-                                                ),
-                                            },
-                                            { title: '账号', dataIndex: 'account' },
-                                            { title: '学校', render: (_, student) => student.school || '未填写' },
-                                            { title: '年级', render: (_, student) => student.grade || '未填写' },
-                                            { title: '部门', render: (_, student) => student.department || '未填写' },
-                                            {
-                                                title: '身份',
-                                                render: (_, student) => (
-                                                    <Space size={[0, 4]} wrap>
-                                                        {(student.identities ?? []).map((identity) => (
-                                                            <Tag key={identity} color="purple">
-                                                                {identityLabel(identity)}
-                                                            </Tag>
-                                                        ))}
-                                                    </Space>
-                                                ),
-                                            },
-                                            {
-                                                title: '当前路线',
-                                                render: (_, student) => {
-                                                    if (student.route_id === null) return '未分配';
-                                                    return student.route_id === routeId
-                                                        ? '本路线'
-                                                        : assignmentName(student);
-                                                },
-                                            },
-                                            {
-                                                title: '操作',
-                                                width: 112,
-                                                render: (_, student) => {
-                                                    const id = student.student_id;
-                                                    const transfer = isTransfer(student) && !baseIds.has(id);
-                                                    const blocked = transfer && !live;
-                                                    const label = selectedIds.has(id)
-                                                        ? '已选'
-                                                        : blocked
-                                                          ? '发布后可转入'
-                                                          : transfer
-                                                            ? '转入'
-                                                            : '添加';
-                                                    return (
-                                                        <Button
-                                                            size="small"
-                                                            disabled={
-                                                                editsDisabled ||
-                                                                atLimit ||
-                                                                selectedIds.has(id) ||
-                                                                blocked
-                                                            }
-                                                            aria-label={
-                                                                label + ' ' + student.name + ' ' + student.account
-                                                            }
-                                                            onClick={() => select(student)}
-                                                        >
-                                                            {label}
-                                                        </Button>
-                                                    );
-                                                },
-                                            },
-                                        ]}
-                                    />
-                                )}
-                            </>
-                            <div role="status" aria-label="名单变动预览">
-                                <Typography.Text strong>已选成员 · {selected.length} 人</Typography.Text>
-                                {dirty && (
-                                    <div>
-                                        已保存 {base.students.length} 人 · 待新增 {additions.length - transfers.length}{' '}
-                                        人{' · 待转入 '}
-                                        {transfers.length} 人 · 待移出 {removedIds.length} 人
-                                    </div>
-                                )}
-                            </div>
-                            <Table
-                                size="small"
-                                rowKey="student_id"
-                                pagination={false}
-                                scroll={{ y: 200, x: 740 }}
-                                dataSource={selected}
-                                locale={{
-                                    emptyText: (
-                                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未选择学员" />
-                                    ),
-                                }}
-                                columns={[
-                                    // 已选名单列区分原有、待添加和待转入，并提供移出动作。
-                                    {
-                                        title: '姓名',
-                                        render: (_, student) => (
-                                            <>
-                                                {student.name}
-                                                {student.linked === false && (
-                                                    <div>
-                                                        <Typography.Text type="secondary">
-                                                            服务平台账号待绑定
-                                                        </Typography.Text>
-                                                    </div>
-                                                )}
-                                            </>
-                                        ),
-                                    },
-                                    { title: '账号', dataIndex: 'account' },
-                                    { title: '学校', render: (_, student) => student.school || '未填写' },
-                                    { title: '年级', render: (_, student) => student.grade || '未填写' },
-                                    {
-                                        title: '身份',
-                                        render: (_, student) => (
-                                            <Space size={[0, 4]} wrap>
-                                                {(student.identities ?? []).map((identity) => (
-                                                    <Tag key={identity} color="purple">
-                                                        {identityLabel(identity)}
-                                                    </Tag>
-                                                ))}
-                                            </Space>
-                                        ),
-                                    },
-                                    {
-                                        title: '名单状态',
-                                        render: (_, student) => {
-                                            const pending = pendingById.get(student.student_id);
-                                            if (!pending) return '已在本路线';
-                                            return isTransfer(pending)
-                                                ? '待从「' + assignmentName(pending) + '」转入'
-                                                : '待添加';
-                                        },
-                                    },
-                                    {
-                                        title: '操作',
-                                        width: 92,
-                                        render: (_, student) => (
-                                            <Button
-                                                data-admin-remove
-                                                type="link"
-                                                danger
-                                                size="small"
-                                                disabled={editsDisabled}
-                                                aria-label={'移出学员 ' + student.name + ' ' + student.account}
-                                                onClick={() => remove(student.student_id)}
-                                            >
-                                                移出
-                                            </Button>
-                                        ),
-                                    },
-                                ]}
-                            />
-                            {removedIds.length > 0 && (
-                                <section aria-label="待移出学员">
-                                    <Typography.Text strong>待移出学员</Typography.Text>
-                                    <ul>
-                                        {base.students
-                                            .filter(({ student_id }) => removedIds.includes(student_id))
-                                            .map((student) => (
-                                                <li key={student.student_id}>
-                                                    {student.name} · {student.account}
-                                                    <Button
-                                                        type="link"
-                                                        size="small"
-                                                        disabled={!canWrite || editsDisabled || atLimit}
-                                                        aria-label={'撤销移出 ' + student.name + ' ' + student.account}
-                                                        onClick={() =>
-                                                            setRemovedIds((ids) =>
-                                                                ids.filter((id) => id !== student.student_id),
-                                                            )
-                                                        }
-                                                    >
-                                                        撤销移出
-                                                    </Button>
-                                                </li>
-                                            ))}
-                                    </ul>
-                                </section>
+                            <span>已选 {picked.length} 人</span>
+                            {!!canAdd.length && <Button onClick={() => mark(canAdd)}>批量转入</Button>}
+                            {!!canDrop.length && (
+                                <Button danger onClick={() => mark(canDrop)}>
+                                    批量移出
+                                </Button>
                             )}
+                            {!!canUndo.length && <Button onClick={() => mark(canUndo, true)}>撤销变更</Button>}
                         </>
                     )}
-                </Space>
+                    <span className="rm-count">
+                        筛选结果 <b>{base ? rows.length : '—'}</b> 人
+                    </span>
+                    <Button onClick={clear}>清空筛选</Button>
+                </div>
+                {hasFilter && (
+                    <div className="roster-chips" role="group" aria-label="当前筛选条件">
+                        {query && (
+                            <button
+                                onClick={() => {
+                                    setQuery('');
+                                    reset();
+                                }}
+                            >
+                                关键词：{query} ×
+                            </button>
+                        )}
+                        {fields.flatMap(
+                            (key) =>
+                                filters[key]?.map((value) => (
+                                    <button
+                                        key={key + value}
+                                        onClick={() =>
+                                            apply(
+                                                key,
+                                                filters[key]!.filter((v) => v !== value),
+                                            )
+                                        }
+                                    >
+                                        {memberFields[key]}：{value} ×
+                                    </button>
+                                )) ?? [],
+                        )}
+                    </div>
+                )}
+                <div className="rm-table">
+                    <table aria-label="适用成员名单">
+                        <colgroup>
+                            {['46px', '48px', '15%', '16%', '16%', '11%', '12%', '12%', '12%'].map((width, i) => (
+                                <col key={i} style={{ width }} />
+                            ))}
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th>
+                                    <Checkbox
+                                        aria-label="全选本页"
+                                        disabled={!available.length}
+                                        checked={!!picked.length && picked.length === available.length}
+                                        indeterminate={!!picked.length && picked.length < available.length}
+                                        onChange={(event) =>
+                                            setChecked(
+                                                event.target.checked ? available.map((row) => row.student_id) : [],
+                                            )
+                                        }
+                                    />
+                                </th>
+                                <th>序号</th>
+                                <th>姓名／账号</th>
+                                {fields.map((key) => {
+                                    const choices = [...new Set(source.flatMap((row) => values(row, key)))].sort(
+                                        (a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }),
+                                    );
+                                    return (
+                                        <th
+                                            key={key}
+                                            onClickCapture={key === 'major' ? () => setFilterMajors(true) : undefined}
+                                        >
+                                            <AdminColumnFilter
+                                                label={memberFields[key]}
+                                                selected={filters[key] ?? []}
+                                                options={Object.fromEntries(choices.map((v) => [v, v]))}
+                                                apply={(v) => apply(key, v)}
+                                            />
+                                            {key === 'major' && filterMajors && majors.loading && <Spin size="small" />}
+                                        </th>
+                                    );
+                                })}
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {visible.map((row, i) => {
+                                const id = row.student_id;
+                                const here = current.has(id);
+                                const pending = changes.get(id);
+                                const restricted = !here && !!row.route_id && !live;
+                                return (
+                                    <tr key={id} data-selected={checked.includes(id)}>
+                                        <td>
+                                            <Checkbox
+                                                aria-label={'选择' + row.name}
+                                                disabled={isLocked(row)}
+                                                checked={checked.includes(id)}
+                                                onChange={(event) =>
+                                                    setChecked(
+                                                        event.target.checked
+                                                            ? [...checked, id]
+                                                            : checked.filter((value) => value !== id),
+                                                    )
+                                                }
+                                            />
+                                        </td>
+                                        <td>{offset + i + 1}</td>
+                                        <td>
+                                            {row.name}
+                                            <small>{row.account}</small>
+                                        </td>
+                                        {fields.map((key) => (
+                                            <td key={key}>
+                                                {key === 'identity'
+                                                    ? values(row, key).map((role) => (
+                                                          <span key={role} className="rm-badge">
+                                                              {role}
+                                                          </span>
+                                                      ))
+                                                    : values(row, key).join('、') || '—'}
+                                            </td>
+                                        ))}
+                                        <td>
+                                            {pending ? (
+                                                <>
+                                                    <span data-action={pending.target}>待{pending.target}</span>{' '}
+                                                    <button onClick={() => mark([row], true)}>撤销</button>
+                                                </>
+                                            ) : !canWrite ? (
+                                                here ? (
+                                                    '已转入'
+                                                ) : (
+                                                    '—'
+                                                )
+                                            ) : restricted ? (
+                                                <span className="rm-muted" title={row.route_name ?? undefined}>
+                                                    发布后可转入
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    disabled={isLocked(row)}
+                                                    data-action={here ? '移出' : '转入'}
+                                                    title={
+                                                        row.route_id && row.route_id !== routeId
+                                                            ? '来自 ' + (row.route_name || row.route_id)
+                                                            : undefined
+                                                    }
+                                                    onClick={() => mark([row])}
+                                                >
+                                                    {here ? '移出' : '转入'}
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                            {!visible.length && (
+                                <tr>
+                                    <td colSpan={9}>
+                                        {loading ? (
+                                            <Spin />
+                                        ) : (
+                                            <div className="rm-empty">
+                                                <span>
+                                                    {scope === 'changed'
+                                                        ? '当前范围内没有待变更成员'
+                                                        : '没有符合条件的成员'}
+                                                </span>
+                                                {hasFilter && (
+                                                    <Button type="link" onClick={clear}>
+                                                        清空筛选
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        )}
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+                <div className="rm-paging">
+                    共 {rows.length} 条
+                    <Pagination
+                        label="适用成员分页"
+                        page={active}
+                        totalPages={pages}
+                        onChange={(n) => {
+                            setPage(n);
+                            setChecked([]);
+                            requestAnimationFrame(() => card.current?.scrollIntoView({ block: 'start' }));
+                        }}
+                    />
+                </div>
+            </div>
+            <footer className="rm-footer">
+                <div role="status">
+                    <span>
+                        当前成员 <b>{base ? current.size : '—'}</b> 人
+                    </span>
+                    <span>
+                        待转入 <b data-action="转入">{incoming.length ? '+' + incoming.length : 0}</b> 人
+                    </span>
+                    <span>
+                        待移出 <b data-action="移出">{outgoing.length ? '-' + outgoing.length : 0}</b> 人
+                    </span>
+                    <span>
+                        保存后 <b>{base ? selected.length : '—'}</b> 人
+                    </span>
+                    {selected.length > limit && <span role="alert">每条路线最多 {limit} 人</span>}
+                </div>
+                <Button type="primary" disabled={!canSave} onClick={() => setDialog('save')}>
+                    保存名单
+                </Button>
+            </footer>
+            {dialog && (
+                <AdminModal
+                    open
+                    width={savingList ? 610 : 440}
+                    title={!savingList ? '放弃名单修改？' : transfers.length ? '确认转入并保存' : '确认保存名单'}
+                    cancelText="取消"
+                    okText={!savingList ? '放弃并返回' : transfers.length ? '确认转入并保存' : '确认保存'}
+                    okButtonProps={{ disabled: savingList && !canSave, danger: !savingList }}
+                    okType={savingList ? 'primary' : 'default'}
+                    onCancel={() => {
+                        if (!saving) setDialog(undefined);
+                    }}
+                    onOk={() => (savingList ? void save() : onClose())}
+                    confirmLoading={saving}
+                    mask={{ closable: false }}
+                    keyboard={!saving}
+                    closable={!saving}
+                    cancelButtonProps={{ disabled: saving }}
+                >
+                    {!savingList ? (
+                        <p>还有 {changes.size} 人的变更未保存，返回将丢弃这些变更。</p>
+                    ) : (
+                        <>
+                            <p>
+                                目标路线　<strong>{routeName}</strong>
+                            </p>
+                            <p>
+                                当前 {current.size} 人，转入 {incoming.length} 人，移出 {outgoing.length} 人，保存后共{' '}
+                                {selected.length} 人。
+                            </p>
+                            {!!transfers.length && (
+                                <Alert
+                                    type="warning"
+                                    title={
+                                        '其中 ' +
+                                        transfers.length +
+                                        ' 人将退出原路线，失去原路线访问权限，已有学习进度保留。'
+                                    }
+                                />
+                            )}
+                            <ul className="rm-review">
+                                {changed.map((row) => {
+                                    const remove = current.has(row.student_id);
+                                    return (
+                                        <li key={row.student_id}>
+                                            <div>
+                                                {row.name}
+                                                <small>{row.account}</small>
+                                            </div>
+                                            <div>
+                                                {remove
+                                                    ? '从本路线移出'
+                                                    : row.route_id || row.route_name
+                                                      ? '原路线：' + (row.route_name || row.route_id)
+                                                      : '未分配'}
+                                            </div>
+                                            <span data-remove={remove}>{remove ? '移出' : '转入'}</span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                            <p>{live ? '保存后名单立即生效。' : '名单保存后，需发布路线才能让成员访问。'}</p>
+                        </>
+                    )}
+                </AdminModal>
             )}
-        </Modal>
+        </section>
     );
 }

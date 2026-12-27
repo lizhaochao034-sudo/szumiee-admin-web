@@ -1,227 +1,475 @@
-/**
- * @fileoverview 展示共享课程概况或指定章节，并组合章节任务、大作业与资料面板。
- *
- * 课程正文由 CourseLibrary 读取后传入，本组件不发请求：章节任务经 SharedChapterTasks 写入后回读课程，
- * 大作业由 SharedCourseAssignments 访问 app/learning/assignments.py，资料面板读写当前管理员在浏览器保存的链接。
- */
-
-import { ArrowLeftOutlined } from '@ant-design/icons';
-import { Button, Empty, Modal, Space } from 'antd';
-import { useId, useState } from 'react';
-import type { CourseContent, CourseRecord } from '../learning-data/types';
-import LearningResourcesPanel from '../learning-data/LearningResourcesPanel';
-import ChapterReferenceLinks from './ChapterReferenceLinks';
-import SharedChapterTasks from './SharedChapterTasks';
+// 详情、章节与编辑共用一份课程正文。章节切换不会卸载草稿，也不会提交数据。
+import { ArrowLeftOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, App, Button } from 'antd';
+import { Fragment, useState, useRef, useMemo, useLayoutEffect, type ReactNode } from 'react';
+import { AdminModal } from '../../shared/AdminModal';
+import { useAdminConfirm } from '../../shared/useAdminConfirm';
+import { focusInvalid } from '../../shared/focusInvalid';
+import { useAdminSession } from '../auth/session';
+import type { SharedCourseDetail } from '../learning-data/sharedCourseRepository';
+import type { RouteRecord } from '../learning-data/types';
+import { referencingRoutes } from './courseEditorModel';
+import { createCourseSaver, type Origin } from './courseSave';
+import {
+    courseDraft,
+    courseEditKey,
+    countTasks,
+    validateDraft,
+    type CourseDraft,
+    type DraftChapter,
+    type DraftTask,
+} from './courseDraftRows';
+import { CourseInformation, ChapterInformation } from './CourseInformation';
+import { CourseTaskGroups } from './CourseTaskGroups';
+import CourseDraftChapters from './CourseDraftChapters';
+import CourseDraftMaterials from './CourseDraftMaterials';
 import SharedCourseAssignments from './SharedCourseAssignments';
-import styles from './CourseLibrary.module.css';
+import CourseExcelImport from './CourseExcelImport';
+import { importCourseChapters } from './courseExcelImport';
+import { assignmentWriter, type JobDraft } from './assignmentDrafts';
+import ReuseCourse from './ReuseCourse';
+import './course-editor.css';
 
-/**
- * 根据 chapterId 渲染课程概况或章节任务页。
- *
- * 未选中章节时展示课程基本信息、章节目录、课程大作业和课程资料；选中章节后改为本章任务、
- * 本章资料与课程资料，并通过 openChapter 在章节之间切换。
- *
- * @param props 课程 ID、正文、当前章节、任务写入权限及写入后的回读函数。
- */
-export default function SharedCourseDetails({
-    courseId,
-    content,
-    chapterId,
-    onSelectChapter,
-    canWriteTasks,
-    readOnlyVersion,
-    reload,
-    onEditChapter,
-}: {
-    courseId: string;
-    content: CourseContent;
+type Props = {
+    initial?: SharedCourseDetail;
+    creating?: boolean;
+    origin?: Origin;
+    canWrite: boolean;
+    startEditing: boolean;
     chapterId?: string;
-    onSelectChapter: (id?: string) => void;
-    onEditChapter?: () => void;
-    canWriteTasks: boolean;
-    readOnlyVersion: boolean;
-    reload?: (id: string) => Promise<CourseRecord>;
-}) {
-    const id = useId();
-    const [settingsId, setSettingsId] = useState<string>();
-    const chapterIndex = content.chapters.findIndex((item) => item.chapter_id === chapterId);
-    // 章节可能已被新的课程正文删除，chapter 为空时回落到课程概况。
-    const chapter = content.chapters[chapterIndex];
-    const taskCount = content.chapters.reduce((count, item) => count + item.tasks.length, 0);
-    // 共享课程名称允许为空，补默认文案避免标题与面包屑缺字。
-    const name = content.name || '未命名课程';
+    onSelectChapter?: (id?: string) => void;
+    headerActions?: ReactNode;
+    fromRoute?: boolean;
+    routes?: RouteRecord[];
+    referencesError?: string;
+    retryReferences?: () => void;
+    onDirty?: (value: boolean) => void;
+    onSaving?: (value: boolean) => void;
+    onCancel: () => void;
+    onCreated?: (id: string) => void;
+};
 
-    /**
-     * 切换课程详情中的选中章节，并把正文区域滚回顶部。
-     *
-     * 章节内容较长时，切章后停留在上一章的滚动位置会看不到新章节标题。
-     *
-     * @param nextId 章节 ID，省略时清除选中并返回课程概况。
-     */
-    function openChapter(nextId?: string) {
-        onSelectChapter(nextId);
-        document.getElementById(id)?.closest('[role="region"]')?.scrollTo({ top: 0 });
+// 协调课程与章节的查看、编辑、草稿校验和一次保存。
+export default function SharedCourseDetails(props: Props) {
+    const { initial, creating, origin, headerActions, canWrite, fromRoute, onCancel } = props;
+    const { identity } = useAdminSession();
+    const { message } = App.useApp();
+    const ask = useAdminConfirm();
+    const [base, setBase] = useState(() => courseDraft(initial, origin?.level));
+    const [value, setValue] = useState(base);
+    const [editing, setEditing] = useState(props.startEditing);
+    const folds = useState<Record<string, boolean>>({});
+    const [basicOpen, setBasicOpen] = useState(true);
+
+    function changeMode(next: boolean) {
+        folds[1]({});
+        setBasicOpen(true);
+        setEditing(next);
     }
 
-    const basicInfo = (
-        <details className={styles.courseInfo} open>
-            <summary>课程基本信息</summary>
-            <div className={styles.courseFields}>
-                <p className={styles.note}>
-                    共享课程 · {content.chapters.length} 章 · {taskCount} 项任务
-                </p>
-                <dl className={styles.sharedFields}>
-                    <div>
-                        <dt>课程名称</dt>
-                        <dd>{name}</dd>
-                    </div>
-                    <div>
-                        <dt>课程等级</dt>
-                        <dd>{content.level || '未提供'}</dd>
-                    </div>
-                    <div>
-                        <dt>适用期次</dt>
-                        <dd>{content.cohort_ids?.join('、') || '未提供'}</dd>
-                    </div>
-                    <div>
-                        <dt>课程简介</dt>
-                        <dd>{content.description || '未提供'}</dd>
-                    </div>
-                    {content['material_notes'] && (
-                        <div>
-                            <dt>学习材料说明</dt>
-                            <dd>{content['material_notes']}</dd>
-                        </div>
-                    )}
-                </dl>
-            </div>
-        </details>
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [validateName, setValidateName] = useState(false);
+    const [partial, setPartial] = useState(false);
+    const [localKey, setLocalKey] = useState<string>();
+    const [review, setReview] = useState(false);
+    const [jobs, setJobs] = useState<JobDraft[]>([]);
+    const [createdId, setCreatedId] = useState<string>();
+    const [jobRevision, refreshJobs] = useState(0);
+    const [writeJobs, setWriteJobs] = useState(assignmentWriter);
+    const [reuse, setReuse] = useState(false);
+    const [importing, setImporting] = useState(false);
+    const [saver, setSaver] = useState(() => createCourseSaver(identity.id, initial, origin));
+    const lock = useRef(false);
+    const root = useRef<HTMLDivElement>(null);
+    const position = useRef<{ top: number; key: string } | null>(null);
+    const callbacks = useRef(props);
+    const editingNow = editing && canWrite;
+    const key = props.onSelectChapter ? props.chapterId : localKey;
+    const { chapters } = value;
+    const index = chapters.findIndex((ch) => ch.key === key);
+    const chapter = chapters[index];
+    const chapterSelected = !!chapter;
+    const title = creating
+        ? '新建课程'
+        : chapter
+          ? editingNow
+              ? '章节编辑'
+              : '章节详情'
+          : editingNow
+            ? '课程编辑'
+            : '课程详情';
+    const baseline = useMemo(() => courseEditKey(base), [base]);
+    const bodyChanged = useMemo(() => baseline !== courseEditKey(value), [baseline, value]);
+    const dirty = !!jobs.length || (!!creating && !!initial) || partial || bodyChanged;
+    const waitingForReferences = !!initial && !creating && bodyChanged && !props.routes;
+    const refs = initial && props.routes ? referencingRoutes(props.routes, initial.course_id) : [];
+    const saveTitle = chapter && !creating ? '保存章节' : '保存课程';
+    const back = fromRoute ? '返回学习路线' : '返回课程库';
+    useLayoutEffect(() => {
+        callbacks.current = props;
+    });
+    useLayoutEffect(() => {
+        callbacks.current.onDirty?.(dirty);
+    }, [dirty]);
+    useLayoutEffect(
+        () => () => {
+            callbacks.current.onDirty?.(false);
+            callbacks.current.onSaving?.(false);
+        },
+        [],
     );
-
-    // 章节视图同时挂载本章资料面板与课程资料面板，后者不传 chapter，用于查看课程级材料。
+    useLayoutEffect(() => {
+        document.title = title + ' · 卓工协会管理后台';
+        const host = root.current?.closest<HTMLElement>('[data-admin-scroll]');
+        if (!host) return;
+        const old = position.current;
+        if (!chapterSelected && old) {
+            host.scrollTop = old.top;
+            const target = Array.from(
+                root.current?.querySelectorAll<HTMLButtonElement>('[data-open-chapter]') ?? [],
+            ).find((button) => button.dataset.openChapter === old.key);
+            target?.focus({ preventScroll: true });
+            position.current = null;
+        } else host.scrollTop = 0;
+    }, [key, title, chapterSelected]);
+    function open(next?: string, target?: HTMLElement) {
+        if (next && !chapter) {
+            const host = (target ?? root.current)?.closest<HTMLElement>('[data-admin-scroll]');
+            position.current = { top: host?.scrollTop ?? 0, key: next };
+        }
+        if (props.onSelectChapter) props.onSelectChapter(next);
+        else setLocalKey(next);
+    }
+    function change(patch: Partial<CourseDraft>) {
+        if (!editingNow || busy) return;
+        if (patch.name !== undefined) setValidateName(true);
+        setValue((v) => ({ ...v, ...patch }));
+        setError('');
+    }
+    function changeChapter(id: string, patch: Partial<DraftChapter>) {
+        change({ chapters: chapters.map((ch) => (ch.key === id ? { ...ch, ...patch } : ch)) });
+    }
+    const taskEdit = editingNow ? (key: string, tasks: DraftTask[]) => changeChapter(key, { tasks }) : undefined;
+    const chapterList = {
+        chapters,
+        disabled: busy,
+        open,
+        change: editingNow ? (rows: DraftChapter[]) => change({ chapters: rows }) : undefined,
+    };
+    async function exit() {
+        if (lock.current) return;
+        if (creating || (fromRoute && props.startEditing)) {
+            onCancel();
+            return;
+        }
+        if (
+            dirty &&
+            !(await ask(partial ? '已有内容写入，退出仅放弃未提交的修改。确认退出？' : '放弃未保存的课程修改？'))
+        )
+            return;
+        let restored = base;
+        if (partial && saver.current()) {
+            const fresh = saver.current();
+            restored = courseDraft(fresh);
+            setBase(restored);
+            setSaver(createCourseSaver(identity.id, fresh, origin));
+            setPartial(false);
+        }
+        changeMode(false);
+        setValue(restored);
+        setJobs([]);
+        setWriteJobs(assignmentWriter);
+        refreshJobs((n) => n + 1);
+        setError('');
+        if (key && !restored.chapters.some((c) => c.key === key)) open();
+    }
+    function requestSave() {
+        if (lock.current || !dirty || !editingNow || waitingForReferences) return;
+        const problem = validateDraft(value);
+        if (problem) {
+            setValidateName(true);
+            setError(problem.message);
+            if (problem.key) {
+                const bad = chapters.find((ch) => ch.key === problem.key);
+                if ((chapter && key !== problem.key) || !bad?.name.trim()) open(problem.key);
+            } else if (chapter) open();
+            requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                    if (!focusInvalid(root.current))
+                        root.current?.querySelector<HTMLElement>('.ce-empty button')?.focus();
+                }),
+            );
+            return;
+        }
+        if (bodyChanged && refs.length > 1) setReview(true);
+        else void submit();
+    }
+    async function submit() {
+        if (lock.current || !editingNow || !dirty || waitingForReferences) return;
+        lock.current = true;
+        setBusy(true);
+        props.onSaving?.(true);
+        setError('');
+        try {
+            const saved = await saver.prepare(value);
+            if (jobs.length) {
+                if (creating) setCreatedId(saved.course.course_id);
+                try {
+                    await writeJobs(saved.course.course_id, jobs, (row) =>
+                        setJobs((pending) => pending.filter((item) => item !== row)),
+                    );
+                } catch (e) {
+                    refreshJobs((n) => n + 1);
+                    throw Error(
+                        '课程正文已保存，大作业未全部确认。' + (e instanceof Error ? e.message : '请核对后重试。'),
+                    );
+                }
+            }
+            saver.finish();
+            setWriteJobs(assignmentWriter);
+            refreshJobs((n) => n + 1);
+            setPartial(false);
+            setReview(false);
+            props.onDirty?.(false);
+            props.onSaving?.(false);
+            if (origin) {
+                origin.publish(saved.course, saved.version);
+                return;
+            }
+            if (creating) {
+                props.onCreated?.(saved.course.course_id);
+                return;
+            }
+            const updated = courseDraft(saved.course);
+            changeMode(false);
+            setBase(updated);
+            setValue(updated);
+            setSaver(createCourseSaver(identity.id, saved.course));
+            if (chapter && updated.chapters[index]?.key !== key) open(updated.chapters[index]?.key);
+            void message.success(chapter ? '章节已保存' : '课程已保存');
+        } catch (reason) {
+            setReview(false);
+            setPartial(saver.partial());
+            setError(
+                (reason instanceof Error ? reason.message : '保存失败，请核对后重试。') +
+                    (saver.filesStored() ? ' 已上传的文件仍保留在资料库。' : ''),
+            );
+            requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.ce-feedback')?.focus());
+        } finally {
+            lock.current = false;
+            setBusy(false);
+            props.onSaving?.(false);
+        }
+    }
     return (
-        <div id={id} className={styles.editorBody}>
-            {!chapter ? (
-                <>
-                    {basicInfo}
-                    <section className={styles.chapterDirectory} aria-labelledby={id + '-chapters'}>
-                        <h2 id={id + '-chapters'}>
-                            课程章节{' '}
-                            <small className={styles.note}>
-                                共 {content.chapters.length} 章 · {taskCount} 项任务
-                            </small>
-                        </h2>
-                        {content.chapters.length ? (
-                            <ul className={styles.chapterList}>
-                                {content.chapters.map((item) => (
-                                    <li key={item.chapter_id} className={styles.sharedChapterRow}>
-                                        <button
-                                            type="button"
-                                            className={styles.chapterButton}
-                                            onClick={() => openChapter(item.chapter_id)}
-                                        >
-                                            <span className={styles.number}>{item.displayNo || item.no}</span>
-                                            <strong>{item.name || '未命名章节'}</strong>
-                                        </button>
-                                        <span className={styles.note}>{item.tasks.length} 项任务</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        ) : (
-                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无章节" />
-                        )}
-                    </section>
-                    <SharedCourseAssignments courseId={courseId} readOnly={readOnlyVersion} />
-                    <LearningResourcesPanel courseId={courseId} content={content} />
-                </>
-            ) : (
-                <>
-                    <header className={styles.taskHeader}>
-                        <Button data-admin-back="" icon={<ArrowLeftOutlined />} onClick={() => openChapter()}>
-                            返回课程章节
-                        </Button>
-                        <div className={styles.taskHeading}>
-                            <p className={styles.note}>
-                                {name} / 第 {chapterIndex + 1} 章 · 共 {content.chapters.length} 章
-                            </p>
-                            <h2>{chapter.name || '未命名章节'}</h2>
-                        </div>
-                        <Space size={6} wrap>
-                            <Button
-                                disabled={chapterIndex === 0}
-                                onClick={() => openChapter(content.chapters[chapterIndex - 1]?.chapter_id)}
-                            >
-                                上一章
-                            </Button>
-                            <Button
-                                disabled={chapterIndex === content.chapters.length - 1}
-                                onClick={() => openChapter(content.chapters[chapterIndex + 1]?.chapter_id)}
-                            >
-                                下一章
-                            </Button>
-                            <Button onClick={() => setSettingsId(chapter.chapter_id)}>章节设置</Button>
-                        </Space>
-                    </header>
-                    <section aria-label="本章要点">
-                        <strong>本章要点</strong> <span>{chapter.description || '共享课程未提供本章要点'}</span>
-                    </section>
-                    {settingsId === chapter.chapter_id && (
-                        <Modal
-                            open
-                            title="章节设置"
-                            footer={
-                                onEditChapter ? (
-                                    <Button
-                                        onClick={() => {
-                                            setSettingsId(undefined);
-                                            onEditChapter();
-                                        }}
-                                    >
-                                        前往编辑本章信息
-                                    </Button>
-                                ) : null
-                            }
-                            onCancel={() => setSettingsId(undefined)}
-                        >
-                            <dl className={styles.sharedFields}>
-                                <div>
-                                    <dt>章节位置</dt>
-                                    <dd>
-                                        第 {chapterIndex + 1} 章 · 共 {content.chapters.length} 章
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt>章节名称</dt>
-                                    <dd>{chapter.name || '未命名章节'}</dd>
-                                </div>
-                                <div>
-                                    <dt>本章要点</dt>
-                                    <dd>{chapter.description || '共享课程未提供本章要点'}</dd>
-                                </div>
-                                <div>
-                                    <dt>任务数量</dt>
-                                    <dd>{chapter.tasks.length}</dd>
-                                </div>
-                            </dl>
-                        </Modal>
-                    )}
-                    <SharedChapterTasks
-                        key={chapter.chapter_id}
-                        courseId={courseId}
-                        chapter={chapter}
-                        canWrite={canWriteTasks && !!reload}
-                        reload={reload ? () => reload(courseId) : undefined}
-                    />
-                    <ChapterReferenceLinks links={chapter['references']} materials={chapter['library_materials']} />
-                    <LearningResourcesPanel
-                        courseId={courseId}
-                        content={content}
-                        chapter={{ ...chapter, references: [] }}
-                        collapsible
-                    />
-                    <LearningResourcesPanel courseId={courseId} content={content} />
-                </>
+        <div ref={root} className={creating ? 'ce-creation' : 'cl-page'} aria-busy={busy}>
+            {!creating && (
+                <header className="cl-heading">
+                    <h1>{title}</h1>
+                    {headerActions}
+                </header>
             )}
+            <section className="cl-card ce-panel" aria-label={title} data-editing={editingNow}>
+                <div className="ce-summary ce-row">
+                    <div>
+                        <h2 className={!value.name.trim() ? 'ce-untitled' : undefined}>
+                            {value.name.trim() || '未命名课程'}
+                        </h2>
+                        <small>
+                            {chapters.length} 章 · {countTasks(chapters)} 项任务
+                        </small>
+                    </div>
+                    <div className="ce-tools">
+                        {editingNow ? (
+                            <>
+                                {creating && (
+                                    <Button disabled={busy} onClick={() => setReuse(true)}>
+                                        沿用已有课程
+                                    </Button>
+                                )}
+                                <Button
+                                    icon={<UploadOutlined aria-hidden />}
+                                    disabled={busy}
+                                    onClick={() => setImporting(true)}
+                                >
+                                    Excel 单课导入
+                                </Button>
+                                <Button danger={!creating} disabled={busy} autoInsertSpace={false} onClick={exit}>
+                                    {creating ? '取消' : '退出'}
+                                </Button>
+                                <Button
+                                    type="primary"
+                                    aria-label={saveTitle}
+                                    disabled={!dirty || busy || waitingForReferences}
+                                    loading={busy}
+                                    onClick={requestSave}
+                                >
+                                    {saveTitle}
+                                </Button>
+                            </>
+                        ) : (
+                            <>
+                                <Button data-admin-back="" icon={<ArrowLeftOutlined aria-hidden />} onClick={onCancel}>
+                                    {back}
+                                </Button>
+                                {canWrite && (
+                                    <Button type="primary" onClick={() => changeMode(true)}>
+                                        {chapter ? '编辑章节' : '编辑课程'}
+                                    </Button>
+                                )}
+                            </>
+                        )}
+                    </div>
+                </div>
+                {error && (
+                    <div className="ce-feedback" tabIndex={-1}>
+                        <Alert type="error" title={error} />
+                    </div>
+                )}
+                {props.referencesError && editingNow && (
+                    <Alert
+                        type="warning"
+                        title="路线引用暂时无法读取，请重试后再保存课程正文。"
+                        action={<Button onClick={props.retryReferences}>重试</Button>}
+                    />
+                )}
+                <div className="ce-body">
+                    {chapter ? (
+                        <Fragment key={chapter.key}>
+                            <div className="ce-row ce-chapter">
+                                <h2>
+                                    <span>第 {index + 1} 章</span>
+                                    {chapter.name || '未命名章节'}
+                                </h2>
+                                <Button icon={<ArrowLeftOutlined aria-hidden />} disabled={busy} onClick={() => open()}>
+                                    返回课程
+                                </Button>
+                            </div>
+                            <ChapterInformation
+                                value={chapter}
+                                disabled={busy}
+                                change={editingNow ? (patch) => changeChapter(chapter.key, patch) : undefined}
+                            />
+                            <CourseTaskGroups
+                                chapters={[chapter]}
+                                startIndex={index}
+                                single
+                                disabled={busy}
+                                change={taskEdit}
+                            />
+                            <CourseDraftMaterials
+                                chapter={chapter}
+                                disabled={busy}
+                                change={
+                                    editingNow
+                                        ? (patch: Partial<DraftChapter>) => changeChapter(chapter.key, patch)
+                                        : undefined
+                                }
+                            />
+                        </Fragment>
+                    ) : (
+                        <>
+                            <CourseInformation
+                                key={String(editingNow)}
+                                expanded={basicOpen}
+                                validate={validateName}
+                                onExpand={setBasicOpen}
+                                value={value}
+                                disabled={busy}
+                                change={editingNow ? change : undefined}
+                            />
+                            <section className="ce-task-section">
+                                <CourseTaskGroups
+                                    chapters={chapters}
+                                    change={taskEdit}
+                                    disabled={busy}
+                                    foldState={folds}
+                                />
+                                {!chapters.length && (
+                                    <>
+                                        <h3>
+                                            章节任务 <small>共 0 章 · 0 项任务</small>
+                                        </h3>
+                                        <CourseDraftChapters {...chapterList} addShortcut />
+                                    </>
+                                )}
+                            </section>
+                            <CourseDraftMaterials
+                                course={value}
+                                disabled={busy}
+                                change={editingNow ? change : undefined}
+                            />
+                            <CourseDraftChapters {...chapterList} />
+                        </>
+                    )}
+                    {/* 保留已读取的大作业，返回课程时先还原正文高度再恢复滚动。 */}
+                    <div className="ce-jobs" hidden={chapterSelected}>
+                        <SharedCourseAssignments
+                            key={jobRevision}
+                            courseId={initial?.course_id ?? createdId}
+                            disabled={busy}
+                            readOnly={!editingNow}
+                            jobs={jobs}
+                            change={(items) => {
+                                setJobs(items);
+                                setError('');
+                            }}
+                        />
+                    </div>
+                </div>
+            </section>
+            {reuse && (
+                <ReuseCourse
+                    dirty={dirty}
+                    originLevel={origin?.level}
+                    assignmentAccess={identity.write_capabilities?.assignment_write === true}
+                    close={() => setReuse(false)}
+                    apply={(patch, items) => {
+                        change(patch);
+                        if (items) setJobs(items);
+                        if (key) open();
+                        setReuse(false);
+                        void message.success('已填入所选内容');
+                    }}
+                />
+            )}
+            {importing && (
+                <CourseExcelImport
+                    courseName={value.name}
+                    chapters={chapters}
+                    onClose={() => setImporting(false)}
+                    onApply={(rows, mode) => {
+                        const next = importCourseChapters(chapters, rows, mode);
+                        change({ chapters: next });
+                        setImporting(false);
+                        if (key && !next.some((ch) => ch.key === key)) open();
+                    }}
+                />
+            )}
+            <AdminModal
+                open={review}
+                destroyOnHidden
+                title={'保存「' + value.name + '」？'}
+                okText={chapter ? '保存章节' : '保存课程'}
+                cancelText="取消"
+                confirmLoading={busy}
+                closable={!busy}
+                keyboard={!busy}
+                mask={{ closable: false }}
+                cancelButtonProps={{ disabled: busy }}
+                onCancel={() => {
+                    if (!lock.current) setReview(false);
+                }}
+                onOk={submit}
+            >
+                <p>有 {refs.length} 条路线引用这门课程。保存对应路线的草稿后才更新引用，已发布路线需另行发布。</p>
+                <div className="cl-review">
+                    {refs.map((r) => (
+                        <div key={r.route_id}>{r.draft?.name ?? r.published?.name}</div>
+                    ))}
+                </div>
+            </AdminModal>
         </div>
     );
 }

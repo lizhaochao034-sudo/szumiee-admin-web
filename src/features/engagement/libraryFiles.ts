@@ -69,6 +69,12 @@ function isDetail(file: LibraryFile) {
     );
 }
 
+// 文件名与接口一致，按 Unicode 码点计数并拒绝控制字符和不可见格式字符。
+export function validLibraryFilename(name: string) {
+    const value = name.trim();
+    return !!value && value !== '.' && value !== '..' && [...value].length <= 255 && !/\p{C}/u.test(value);
+}
+
 // @param upload 选取的本机文件，单件限制以字节为单位。
 // @param target 新建表单或替换前的文件详情，替换时不提交未保存的元数据。
 // @returns 仅凭可信的 201 回执确认本次写入，网络异常和残缺回执不重放。
@@ -78,10 +84,7 @@ export async function uploadLibraryFile(upload: File, target: UploadTarget): Pro
     if (upload.size > MAX_UPLOAD_BYTES) throw new Error('文件超过 10 MiB');
     const filename = upload.name.trim();
 
-    // 与服务端按 Unicode 码点计数，拒绝控制字符和不可见格式字符。
-    if (!filename || filename === '.' || filename === '..' || [...filename].length > 255 || /\p{C}/u.test(filename)) {
-        throw new Error('文件名无效，请重新选择。');
-    }
+    if (!validLibraryFilename(filename)) throw new Error('文件名无效，请重新选择。');
 
     const original = 'original' in target ? target['original'] : undefined;
     const metadata = 'original' in target ? target['original'] : target;

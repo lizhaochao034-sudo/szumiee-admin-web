@@ -5,7 +5,12 @@ const identity = {
     id: 'manager',
     name: '测试管理员',
     role: 'super_admin',
-    write_capabilities: { password_reset_member: true, password_reset_admin: true },
+    write_capabilities: {
+        business_admin: true,
+        member_write: true,
+        password_reset_member: true,
+        password_reset_admin: true,
+    },
 };
 
 test('临时密码仅允许改密，204 后必须重新登录', async ({ page }) => {
@@ -71,7 +76,14 @@ for (const kind of ['members', 'admin-accounts'] as const) {
         const endpoint = '/api/auth/' + kind;
         const target =
             kind === 'members'
-                ? { account_id: 'target', username: 'member-user', name: '测试成员' }
+                ? {
+                      account_id: 'target',
+                      username: 'member-user',
+                      name: '测试成员',
+                      revision: '123',
+                      camp_years: [2026],
+                      roles: ['student'],
+                  }
                 : {
                       admin_account_id: 'target',
                       role_version: 7,
@@ -109,8 +121,13 @@ for (const kind of ['members', 'admin-accounts'] as const) {
             resets++;
             return route.fulfill({ json: { temporary_password: '012345', expires_at: '2099-01-01T01:00:00Z' } });
         });
-        await page.goto(kind === 'members' ? '/people/members' : '/people/admins');
+        await page.goto(kind === 'members' ? '/people/members?scope=camp' : '/people/admins');
         await page.getByRole('button', { name: kind === 'members' ? '查看详情' : '账号详情' }).click();
+        if (kind === 'members') {
+            const detail = page.getByRole('dialog', { name: '成员详情' });
+            await expect(detail.getByRole('button', { name: '重置密码' })).toHaveCount(0);
+            await detail.getByRole('button', { name: '编辑资料' }).click();
+        }
         await page.getByRole('dialog').getByRole('button', { name: '重置密码', exact: true }).click();
         await page.getByRole('button', { name: '确认重置', exact: true }).click();
         await expect(page.getByText('012345', { exact: true })).toBeVisible();

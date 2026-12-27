@@ -1,0 +1,252 @@
+/* 只匹配业务控件外框。组合输入、选择框的内部搜索节点不参与尺寸和焦点计算。 */
+:is(main[data-v17], body:has(main[data-v17]) .ant-modal-body, body:has(main[data-v17]) .ant-drawer-body) {
+    .admin-search .ant-input-prefix:has(> .anticon-search) {
+        margin-inline-end: 7px;
+        color: #68748e;
+    }
+    .admin-search .roster-search-trigger:focus-visible {
+        outline: 2px solid var(--admin-field-focus);
+        outline-offset: 2px;
+        border-radius: 3px;
+    }
+    :is(
+        .ant-input-affix-wrapper,
+        .ant-input-number,
+        .ant-select,
+        .ant-picker,
+        input:where(
+            :not([type]),
+            [type='text'],
+            [type='search'],
+            [type='number'],
+            [type='password'],
+            [type='url'],
+            [type='date'],
+            [type='datetime-local'],
+            [type='email'],
+            [type='tel']
+        ),
+        textarea,
+        select
+    ):not(
+        .ant-input-affix-wrapper *,
+        .ant-input-number *,
+        .ant-select *,
+        .ant-picker *,
+        .ant-input-sm:not(td *),
+        .ant-select-sm:not(td *),
+        .ant-pagination *,
+        [type='hidden']
+    ) {
+        --control-height: var(--admin-field-height);
+        --control-radius: 11px;
+        --control-padding: 14px;
+        &:is(
+            .admin-search,
+            .ant-input-affix-wrapper:has(.ant-input-prefix .anticon-search),
+            [type='search'],
+            :has(input[type='search']),
+            .roster-toolbar *,
+            .ce-reuse-search .ant-select,
+            .ant-input-search *
+        ) {
+            --control-height: var(--admin-search-height);
+            --control-radius: 9px;
+            --control-padding: 10px;
+        }
+        &:is(.lr-route-choice) {
+            --control-height: 32px;
+            --control-radius: 9px;
+            --control-padding: 14px;
+        }
+        &:is(td *, .ant-table-cell *) {
+            --control-height: var(--admin-cell-height);
+            --control-radius: 9px;
+            --control-padding: 8px;
+        }
+        box-sizing: border-box;
+        max-width: 100%;
+        min-height: var(--control-height);
+        border-radius: var(--control-radius);
+        border: 1px solid var(--admin-field-border);
+        background: var(--admin-field-bg);
+        color: var(--admin-field-text);
+        font: inherit;
+        &:not(textarea, :has(textarea), select[multiple], .ant-select-multiple) {
+            height: var(--control-height);
+        }
+        &:not(.ant-input-number, .ant-select) {
+            padding-inline: var(--control-padding);
+        }
+        &:is(textarea):not(.ant-input-affix-wrapper *) {
+            min-height: max(var(--control-height), 3em);
+            padding-block: 10px;
+            line-height: 1.5;
+            &:is(td *, .ant-table-cell *) {
+                min-height: var(--control-height);
+                line-height: calc(var(--control-height) - 12px);
+                padding-block: 5px;
+            }
+        }
+        &:is(.ant-input-number) .ant-input-number-input {
+            height: calc(var(--control-height) - 2px);
+            padding-inline: var(--control-padding);
+        }
+        &::placeholder,
+        & input::placeholder,
+        & textarea::placeholder,
+        & .ant-select-placeholder {
+            color: var(--admin-field-placeholder);
+        }
+        & :is(input, textarea):not(.ant-select *) {
+            background: transparent;
+            border: none;
+            outline: none;
+            box-shadow: none;
+            min-width: 0;
+        }
+        & input[type='search']::-webkit-search-cancel-button {
+            display: none;
+        }
+        &:hover {
+            border-color: var(--admin-field-hover);
+        }
+        &:is(:focus-within, .ant-select-open, .ant-select-focused) {
+            border-color: var(--admin-field-focus);
+            outline: none;
+            box-shadow: var(--admin-focus-ring);
+        }
+        &:is(select, .ant-select) {
+            background: white;
+            font-size: 14px;
+            line-height: 22px;
+            padding-inline: var(--control-padding);
+            & .ant-select-suffix {
+                color: #68748e;
+                font-size: 16px;
+            }
+            &:where(.ant-select-show-search) {
+                background: var(--admin-field-bg);
+            }
+            &:is(.ant-select-open):not(.ant-select-show-search) .ant-select-suffix {
+                color: var(--admin-button-hover);
+                & .anticon-down {
+                    transform: rotate(180deg);
+                }
+            }
+            &:where(:hover):not(
+                    :where(
+                        .ant-select-show-search,
+                        :focus-within,
+                        .ant-select-open,
+                        .ant-select-focused,
+                        :disabled,
+                        .ant-select-disabled,
+                        [aria-invalid='true'],
+                        [class*='-status-error'],
+                        .ant-form-item-has-error *
+                    )
+                ) {
+                border-color: #9573c7;
+            }
+            &:not(
+                    :where(
+                        .ant-select-show-search,
+                        [aria-invalid='true'],
+                        [class*='-status-error'],
+                        .ant-form-item-has-error *
+                    )
+                ):where(:focus-within, .ant-select-focused, .ant-select-open) {
+                border-color: var(--admin-button-hover);
+                box-shadow: 0 0 0 3px #7952b315;
+            }
+        }
+        &:is([aria-invalid='true'], :has([aria-invalid='true']), [class*='-status-error'], .ant-form-item-has-error *) {
+            border-color: var(--admin-danger);
+            box-shadow: 0 0 0 3px #b4242d10;
+            background: var(--admin-field-bg);
+            &:focus-within {
+                box-shadow: 0 0 0 3px #b4242d26;
+            }
+        }
+        &:is(
+            :disabled,
+            .ant-input-affix-wrapper-disabled,
+            .ant-input-number-disabled,
+            .ant-select-disabled,
+            .ant-picker-disabled,
+            :has(> input:disabled)
+        ) {
+            background: #f1eff6;
+            color: #626881;
+            border-color: var(--admin-field-border);
+            box-shadow: none;
+            cursor: not-allowed;
+            & input,
+            & textarea {
+                color: inherit;
+                -webkit-text-fill-color: currentColor;
+            }
+        }
+    }
+}
+
+/* 必填标记不改变无障碍名称。字段还须由表单设置 aria-required 或 required。 */
+.admin-required::after {
+    content: '*' / '';
+    margin-inline-start: 4px;
+    color: var(--admin-danger);
+}
+body:has(main[data-v17]) .ant-select-dropdown {
+    padding: 5px;
+    border: 1px solid #e3e4ee;
+    border-radius: 11px;
+    box-shadow: 0 6px 20px #2734521c;
+}
+body:has(main[data-v17]) .ant-select-dropdown .ant-select-item-option {
+    display: flex;
+    align-items: center;
+    padding: 7px 9px;
+    min-height: 36px;
+    border-radius: 7px;
+    &:is(.ant-select-item-option-active):not(.ant-select-item-option-selected, .ant-select-item-option-disabled) {
+        color: #604294;
+        background: #f4f2fb;
+    }
+    &:is(.ant-select-item-option-selected, :has([data-admin-selected='true'])):not(.ant-select-item-option-disabled) {
+        color: #573a92;
+        background: #ede8fc;
+        font-weight: 600;
+        &:not(:has(.ant-select-item-option-state:not(:empty), .anticon-check))::after {
+            content: '✓' / '';
+            margin-inline-start: 8px;
+        }
+    }
+}
+
+/* Ant Design 6 在复选框本身和伪元素上绘制选中标记。 */
+:is(main[data-v17], body:has(main[data-v17]) .ant-modal-body, body:has(main[data-v17]) .roster-filter) {
+    .ant-checkbox {
+        border-radius: 4px;
+    }
+    .ant-checkbox-wrapper:hover .ant-checkbox:not(.ant-checkbox-disabled) {
+        border-color: var(--admin-button-hover);
+    }
+    .ant-checkbox:is(.ant-checkbox-checked, .ant-checkbox-indeterminate):not(.ant-checkbox-disabled),
+    .ant-checkbox-wrapper:hover
+        .ant-checkbox:is(.ant-checkbox-checked, .ant-checkbox-indeterminate):not(.ant-checkbox-disabled) {
+        background: var(--admin-action-gradient);
+        border-color: transparent;
+    }
+    .ant-checkbox-indeterminate:not(.ant-checkbox-disabled)::after {
+        display: block;
+        box-sizing: border-box;
+        min-height: 0;
+        border: 0;
+        padding: 0;
+        background: white;
+        height: 2px;
+        width: 9px;
+        border-radius: 1px;
+    }
+}

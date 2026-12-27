@@ -6,7 +6,7 @@ import type { CourseRecord, LearningSnapshot, RouteContent, RouteRecord } from '
  * 共享路线工作区的输入契约。
  *
  * snapshot 只提供路线与课程摘要，完整内容经 loadRoute 补齐；detailPending 与 detailError
- * 由调用方维护，用于在详情未就绪时阻止编辑、草稿预览与发布。sharedDraftActions 缺席即只读。
+ * 由调用方维护，用于在详情未就绪时阻止编辑与发布。sharedDraftActions 缺席即只读。
  */
 export type SharedRouteManagementProps = {
     snapshot: LearningSnapshot;
@@ -24,10 +24,14 @@ export type SharedRouteManagementProps = {
         ) => Promise<RouteRecord>;
     };
     selectedRouteId?: string;
+    rosterRouteId?: string;
+    setRosterRouteId: (id?: string) => void;
     onSelectRoute?: (id: string) => void;
+    onArchived?: (id: string) => void;
     canCreateCourse?: boolean;
-    onOpenSharedCourse?: (target: { courseId: string; routeId: string; versionId?: string }) => void;
-    onEditSharedChapter?: (target: { courseId: string; chapterId: string; routeId: string }) => void;
+    onOpenSharedCourse?: (target: { courseId: string; routeId: string }) => void;
+    hidden?: boolean;
+    onEditSharedCourse?: (target: { courseId: string; routeId: string }) => void;
     detailPending?: boolean;
     detailError?: string;
     retryDetail?: () => void;

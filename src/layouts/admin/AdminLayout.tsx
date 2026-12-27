@@ -3,6 +3,8 @@
 // 页面正文由 react-router 的 Outlet 渲染，受保护路由的注册见 app/AppRoutes.tsx。
 // 桌面侧栏和移动抽屉共用同一份菜单数据，避免两套导航各写一遍文案。
 
+import { useAdminViewSession, ViewContext } from '../../shared/adminViewSession';
+import { useAdminConfirm } from '../../shared/useAdminConfirm';
 import { useWideLayout } from '../../shared/useWideLayout';
 import { LayoutWidth } from '../../shared/LayoutWidth';
 import { Alert, Avatar, Breadcrumb, Button, Drawer, Dropdown, Layout, Menu, Modal } from 'antd';
@@ -26,10 +28,12 @@ import {
     UserOutlined,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import {
     adminNavigation,
+    codesPath,
+    type AdminIcon,
     dashboardPath,
     findAdminPage,
     sidebarSettings,
@@ -41,13 +45,23 @@ const logo = '/association-logo.jpg';
 import AdminAgentChat from './AdminAgentChat';
 import styles from './AdminLayout.module.css';
 
-const { Header, Sider, Content } = Layout;
+const { Header, Sider } = Layout;
 
-// 菜单图标键，取值须与 app/navigation.ts 的 AdminIcon 一致，iconMap 要覆盖全部键。
-type IconName = 'dashboard' | 'learning' | 'people' | 'mail' | 'certificate' | 'folder' | 'agent' | 'settings';
-// 菜单图标表，把导航配置中的图标名解析成图标组件，桌面侧栏和移动抽屉共用。
-const iconMap: Record<IconName, ReactNode> = {
+// 两个独立入口共用定稿的座椅和编码线形，继承菜单文字的大小及选中颜色。
+function menuGlyph(path: string) {
+    return (
+        <span className="anticon" aria-hidden="true">
+            <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
+                <path d={path} />
+            </svg>
+        </span>
+    );
+}
+
+const iconMap: Record<AdminIcon, ReactNode> = {
     dashboard: <DashboardOutlined />,
+    seat: menuGlyph('M5 13V4H19V13H5 M2 10V17H22V10 M5 17V21 M19 17V21'),
+    codes: menuGlyph('M9 3L6 21 M18 3L15 21 M3 9H22 M2 15H21'),
     learning: <BookOutlined />,
     people: <TeamOutlined />,
     mail: <MailOutlined />,
@@ -64,7 +78,7 @@ const iconMap: Record<IconName, ReactNode> = {
 function pageMenuItem(page: AdminPage) {
     return {
         key: page.path,
-        icon: page.icon ? iconMap[page.icon as IconName] : undefined,
+        icon: page.icon ? iconMap[page.icon] : undefined,
         label: page.title,
     };
 }
@@ -72,20 +86,17 @@ function pageMenuItem(page: AdminPage) {
 // 单个菜单项的类型，用于约束递归转换函数的返回值。
 type MenuItem = NonNullable<NonNullable<MenuProps['items']>[number]>;
 
-// 递归转换导航节点，保留分组与可展开子菜单的差异。
-// 页面节点以路径为 key；分组交给 Ant Design 渲染成不可点击的标题；子菜单保留自身 key，
-// 供受控的 openKeys 在进入子页面时自动展开。转换只在模块加载时执行一次。
-// @param item 后台导航树中的任一节点。
-// @returns 供桌面侧栏和移动抽屉共用的菜单项。
+// 一级页面与子菜单共享桌面和抽屉入口。
 function buildMenuItem(item: AdminNavItem): MenuItem {
     if (item.kind === 'page') return pageMenuItem(item);
     const children = item.children.map(buildMenuItem);
-    if (item.kind === 'section') return { key: item.key, type: 'group', label: item.title, children };
+
     return { key: item.key, icon: iconMap[item.icon], label: item.title, children };
 }
 
 // 模块加载时展开一次导航树，侧栏、折叠态和移动抽屉复用同一份结果。
 const menuItems = adminNavigation.map(buildMenuItem);
+const basicMenuItems = menuItems.filter((item) => item?.key !== codesPath);
 // 个人设置不参与主导航的展开状态，单独成组固定在侧栏底部。
 const settingsMenuItems = [pageMenuItem(sidebarSettings)];
 
@@ -96,11 +107,18 @@ const settingsMenuItems = [pageMenuItem(sidebarSettings)];
 export default function AdminLayout() {
     const location = useLocation();
     const navigate = useNavigate();
+    const scroll = useRef<HTMLDivElement>(null);
+    // 模块间切换只复位正文。模块内部的来源与草稿交由对应页面维护。
+    useLayoutEffect(() => {
+        scroll.current?.scrollTo({ top: 0, left: 0 });
+    }, [location.pathname]);
     const [logoutError, setLogoutError] = useState('');
     const { identity, logout } = useAdminSession();
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [collapsed, setCollapsed] = useState(false);
     const current = findAdminPage(location.pathname);
+    const view = useAdminViewSession(identity.id);
+    const ask = useAdminConfirm();
     const wide = useWideLayout();
     const learningProgress = current?.page.path === '/learning/progress';
     const organization = new URLSearchParams(location.search).get('organization');
@@ -150,6 +168,12 @@ export default function AdminLayout() {
     // 提交登出，失败时把错误留在顶栏提示里。
     // 组件不在此处清空身份，登出成功的跳转由会话层完成，失败后菜单仍可继续操作。
     async function handleLogout() {
+        const pending = Array.from(view.checks, (check) => check());
+        if (pending.includes('busy')) {
+            setLogoutError('正在保存，请稍后再退出。');
+            return;
+        }
+        if (pending.includes('dirty') && !(await ask('退出登录将放弃未保存的修改，是否继续？'))) return;
         setLogoutError('');
         try {
             await logout();
@@ -185,7 +209,7 @@ export default function AdminLayout() {
                 className={styles.navigation}
                 mode="inline"
                 inlineCollapsed={compact}
-                items={menuItems}
+                items={identity.write_capabilities?.business_admin === true ? menuItems : basicMenuItems}
                 selectedKeys={selectedKeys}
                 openKeys={compact ? undefined : openKeys}
                 onOpenChange={(keys) => {
@@ -239,6 +263,7 @@ export default function AdminLayout() {
     return (
         <Layout
             data-wide={wide}
+            data-collapsed={collapsed}
             className={[
                 styles.layout,
                 learningProgress && styles.learningProgress,
@@ -306,11 +331,21 @@ export default function AdminLayout() {
                     )}
                     <LayoutWidth />
                 </Header>
-                <Content className={styles.content}>
-                    <main className={styles.pageFrame} data-page-width={wide ? 'wide' : 'standard'}>
-                        <Outlet />
+                <div ref={scroll} data-admin-scroll="" className={styles.content}>
+                    <main
+                        data-v17={
+                            ['/learning/routes', '/people/members', codesPath, '/documents'].includes(location.pathname)
+                                ? ''
+                                : undefined
+                        }
+                        className={styles.pageFrame}
+                        data-page-width={wide ? 'wide' : 'standard'}
+                    >
+                        <ViewContext.Provider key={identity.id} value={view}>
+                            <Outlet />
+                        </ViewContext.Provider>
                     </main>
-                </Content>
+                </div>
             </Layout>
             {/* 管理员身份改变时重建浮窗，避免沿用上一位管理员的草稿。 */}
             {!prototypePreview && <AdminAgentChat key={identity.id} />}

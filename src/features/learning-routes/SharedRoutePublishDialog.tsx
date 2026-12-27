@@ -6,7 +6,10 @@
  * 通过 blocked 禁用确认。
  */
 
-import { Modal, Typography } from 'antd';
+import type { RouteContent } from '../learning-data/types';
+import { RouteSummary } from './RouteSummary';
+import { Typography } from 'antd';
+import { AdminModal as Modal } from '../../shared/AdminModal';
 
 const { Title } = Typography;
 
@@ -22,7 +25,7 @@ export function SharedPublishDialog({
     live,
     busy,
     blocked,
-    name,
+    route,
     count,
     close,
     confirm,
@@ -30,7 +33,7 @@ export function SharedPublishDialog({
     live: boolean;
     busy: boolean;
     blocked: boolean;
-    name?: string;
+    route: RouteContent;
     count: number;
     close: () => void;
     confirm: () => void;
@@ -51,8 +54,9 @@ export function SharedPublishDialog({
             onCancel={busy ? undefined : close}
             onOk={confirm}
         >
-            <Title level={4}>{name}</Title>
-            <p>发布已保存的路线内容。当前已保存名单包含 {count} 人。</p>
+            <Title level={4}>{route.name}</Title>
+            <RouteSummary route={route} count={count} />
+            <p>{live ? '已发布 · 更新已保存的路线内容' : '未发布 · 发布已保存的路线内容'}</p>
         </Modal>
     );
 }

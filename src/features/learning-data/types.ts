@@ -62,7 +62,12 @@ export type CourseContent = {
     web_url?: string;
     disk_url?: string;
     resource_ids?: string[];
-    materials?: Array<{ name: string; url: string | null }>;
+    materials?: Array<{
+        name: string;
+        url: string | null;
+        library_file_id?: string | null;
+        library_content_version?: number | null;
+    }>;
 };
 /**
  * 课程的固定版本快照，路线按 version 引用其中一份内容。
@@ -82,6 +87,9 @@ export type CourseRecord = {
     versions: CourseVersion[];
     status?: 'active' | 'disabled';
     databaseContent?: CourseContent;
+    // 只用于目录展示的摘要，不写入路线正文或固定引用版本。
+    catalogCounts?: { chapters: number; tasks?: number | null };
+    availableNumber?: number | null;
     databaseStatus?: string;
 };
 /** 路线里的课程引用，共享库用版本号 0 表示课程当前内容。 */

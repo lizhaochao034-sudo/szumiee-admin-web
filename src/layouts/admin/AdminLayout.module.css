@@ -9,7 +9,7 @@
  * 1080px × 600px 及以上，含 .learning-routes--fixed 的路线看板改为整屏定高，其余页面仍按内容滚动。
  *
  * 类名与组件对应：.layout、.main 是 AdminLayout.tsx 的两层 Layout，.sidebar 是 Sider，
- * .header 与 .content 是 Header 和 Content，.drawer 是移动端 Drawer，.navigation 与 .settings
+ * .header 与 .content 是 Header 和正文滚动容器，.drawer 是移动端 Drawer，.navigation 与 .settings
  * 是主导航和个人导航两个 Menu，.profile 是账号下拉按钮，.brand 是品牌区，
  * .footer 是底部设置菜单容器，.compact 加在侧栏折叠时的包裹层上。
  * 其中 --admin-agent-* 变量同时被 AdminAgentChat.module.css 的浮窗读取。
@@ -18,17 +18,22 @@
 /* 页面留白、顶栏高度和浮窗尺寸集中声明，桌面与窄屏只在断点处覆盖数值。 */
 .layout {
     --admin-page-gutter: 26px;
+    --admin-sidebar-width: 228px;
     --admin-page-standard: 1120px;
     --content: var(--admin-page-standard);
     --admin-page-wide: 1480px;
     --admin-header-height: 76px;
     --admin-content-top: 22px;
     --admin-agent-size: 52px;
-    --admin-agent-edge: max(var(--admin-page-gutter), env(safe-area-inset-right));
+    --admin-agent-edge: max(26px, env(safe-area-inset-right));
     --admin-agent-bottom: max(16px, env(safe-area-inset-bottom));
     --admin-agent-clearance: calc(var(--admin-agent-bottom) + var(--admin-agent-size) + 12px);
-    min-height: 100dvh;
+    height: 100dvh;
+    overflow: hidden;
     background: #f8f6fb;
+}
+.layout[data-collapsed='true'] {
+    --admin-sidebar-width: 76px;
 }
 /* 桌面侧栏固定在视口内，菜单中段负责纵向滚动。 */
 .sidebar {
@@ -170,6 +175,7 @@
 }
 /* 右侧主区域允许收缩，宽表格或看板在各自容器内滚动，不把侧栏挤变形。 */
 .main {
+    min-height: 0;
     min-width: 0;
     background: #f8f6fb;
 }
@@ -188,6 +194,10 @@
 }
 /* 正文左右留白取自布局变量，底部留出浮窗空间，滚到页尾时按钮也不遮挡内容。 */
 .content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
     min-width: 0;
     padding: 0 0 calc(var(--admin-agent-clearance) - 16px);
 }
@@ -221,6 +231,7 @@
 /* 窄屏隐藏桌面侧栏，改从顶栏打开移动端抽屉。 */
 @media (max-width: 991px) {
     .layout {
+        --admin-agent-edge: max(16px, env(safe-area-inset-right));
         --admin-page-gutter: 16px;
         --admin-header-height: 64px;
         --admin-content-top: 16px;
@@ -371,5 +382,15 @@
         .header
         :global(.ant-breadcrumb li:not(:last-child)) {
         display: none;
+    }
+}
+
+/* 名单的操作栏自带浮窗避让，在可吸底的视口内贴近滚动区底边。 */
+@media (min-width: 1080px) and (min-height: 561px) {
+    .content:has(:global(.lr-members-page)) > .pageFrame {
+        padding-block-end: 8px;
+    }
+    .content:has(:global(.lr-members-page)) {
+        padding-bottom: 0;
     }
 }

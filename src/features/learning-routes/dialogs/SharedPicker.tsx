@@ -1,97 +1,52 @@
-// 从共享课程库选择课程。
-import { listCourseVersions, type Version } from '../../learning-data/sharedCourseVersions';
-import { Button, Checkbox, Empty, Input, Modal, Select, Spin } from 'antd';
-import { useEffect, useState } from 'react';
+// 以课程标识多选，搜索和新建返回都保留其他选项。已有的路线课程不能重复添加。
+import { Button, Checkbox, Empty } from 'antd';
+import { useState } from 'react';
+import { AdminModal } from '../../../shared/AdminModal';
+import { AdminSearchInput } from '../../../shared/AdminSearchInput';
+import { useLocalDraft } from '../../../shared/AdminDraftScope';
+import { useCourseFacts } from '../../learning-data/useCourseFacts';
 import type { CourseRecord, CourseRef } from '../../learning-data/types';
-import { ChapterCount } from '../arrangement/ChapterCount';
 
-export function SharedPicker({
-    target,
-    courses,
-    used,
-    create,
-    cancel,
-    add,
-}: {
+type PickerProps = {
     target: string;
     courses: CourseRecord[];
     used: Set<string>;
+    remaining: number;
     create?: (resume: (id?: string) => void) => void;
     cancel: () => void;
     add: (refs: CourseRef[]) => void;
-}) {
-    const [paused, pause] = useState(false);
-    const [query, search] = useState('');
-    const [checked, check] = useState<string[]>([]);
-    const [choice, choose] = useState<Record<string, string>>({});
-    const [versions, update] = useState<Record<string, Version[]>>({});
-    const [retry, reload] = useState(0);
-    const [failed, fail] = useState(false);
-    const [loaded, markLoaded] = useState<string>();
-    const active = courses.filter((item) => item.databaseStatus === 'active' && item.databaseContent);
-    const key = JSON.stringify(active.map((c) => c.course_id));
-    const requestId = key + ':' + retry;
-    const loading = loaded !== requestId;
-    useEffect(() => {
-        const ctl = new AbortController();
-        const queue = JSON.parse(key) as string[];
-        const result: Record<string, Version[]> = {};
-        async function worker() {
-            while (!ctl.signal.aborted) {
-                const id = queue.shift();
-                if (!id) return;
-                try {
-                    result[id] = (await listCourseVersions(id, ctl.signal)).sort(
-                        (a, b) => b.version_number - a.version_number,
-                    );
-                } catch {
-                    if (!ctl.signal.aborted) fail(true);
-                }
-            }
-        }
+};
 
-        void Promise.all([worker(), worker(), worker()]).then(() => {
-            if (!ctl.signal.aborted) {
-                update(result);
-                markLoaded(requestId);
-            }
-        });
-        return () => ctl.abort();
-    }, [key, requestId]);
-    const current = (id: string) => versions[id]?.find((v) => v.version_id === choice[id]) ?? versions[id]?.[0];
-    const rows = active.filter(
-        (c) => current(c.course_id) && c.databaseContent?.name.toLowerCase().includes(query.trim().toLowerCase()),
+// 名称、等级、章数和任务数均来自课程本身。不会读取或修改已发布的路线。
+export function SharedPicker({ target, courses, used, remaining, create, cancel, add }: PickerProps) {
+    const [paused, setPaused] = useState(false);
+    const [query, setQuery] = useState('');
+    const [checked, setChecked] = useState<string[]>([]);
+    const active = courses.filter((item) => item.databaseStatus === 'active' && item.databaseContent);
+    const facts = useCourseFacts(paused ? [] : active.map((item) => item.course_id));
+    const rows = active.filter((course) =>
+        course.databaseContent!.name.toLowerCase().includes(query.toLowerCase().trim()),
     );
-    const refs: CourseRef[] = checked.flatMap((id) => {
-        const version = current(id);
-        return !version || used.has(id)
-            ? []
-            : [
-                  {
-                      course_id: id,
-                      version: 0,
-                      prerequisite_id: null,
-                      sharedVersionId: version.version_id,
-                      sharedVersionNumber: version.version_number,
-                      sharedVersionName: version.name,
-                  },
-              ];
-    });
-    const ready = !loading && refs.length > 0 && refs.length === checked.length;
+    const available = rows.map((row) => row.course_id).filter((id) => !used.has(id));
+    const selected = available.filter((id) => checked.includes(id));
+    const ready =
+        !!checked.length &&
+        checked.length <= remaining &&
+        checked.every((id) => !used.has(id) && active.some((item) => item.course_id === id));
+    useLocalDraft(!paused && checked.length > 0);
     if (paused) return null;
     return (
-        <Modal
+        <AdminModal
             open
-            centered
             width={900}
             rootClassName="lr-pick"
-            title="从课程库添加课程"
-            onCancel={cancel}
+            title="添加已有课程"
             cancelText="取消"
             okText="添加所选课程"
             okButtonProps={{ disabled: !ready }}
+            onCancel={cancel}
             onOk={() => {
-                if (ready) add(refs);
+                if (ready) add(checked.map((course_id) => ({ course_id, prerequisite_id: null, version: 0 })));
             }}
         >
             <div className="lr-pick-head">
@@ -99,12 +54,12 @@ export function SharedPicker({
                 {create && (
                     <Button
                         onClick={() => {
-                            pause(true);
+                            setPaused(true);
                             create((id) => {
-                                pause(false);
+                                setPaused(false);
                                 if (id) {
-                                    search('');
-                                    check((ids) => [...new Set([...ids, id])]);
+                                    setQuery('');
+                                    setChecked((list) => [...new Set([...list, id])]);
                                 }
                             });
                         }}
@@ -113,70 +68,72 @@ export function SharedPicker({
                     </Button>
                 )}
             </div>
-            <p>引用课程可用版本，课程内容共享，路线安排独立。同一路线不可重复添加。</p>
-            <Input
-                allowClear
-                aria-label="搜索课程名称"
-                placeholder="搜索课程名称"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-            />
-            {failed && (
-                <Button
-                    onClick={() => {
-                        fail(false);
-                        reload(retry + 1);
-                    }}
+            <AdminSearchInput value={query} onQuery={setQuery} aria-label="搜索课程名称" placeholder="搜索课程名称" />
+            <div className="lr-pick-summary">
+                <Checkbox
+                    disabled={!available.length}
+                    indeterminate={!!selected.length && selected.length !== available.length}
+                    checked={!!available.length && available.length === selected.length}
+                    onChange={(e) =>
+                        setChecked(
+                            e.target.checked
+                                ? [...new Set([...checked, ...available])]
+                                : checked.filter((id) => !available.includes(id)),
+                        )
+                    }
                 >
-                    部分版本读取失败，点击重试
-                </Button>
-            )}
+                    全选搜索结果
+                </Checkbox>
+                <b>已选 {checked.length} 门</b>
+            </div>
+            {checked.length > remaining && <p role="alert">该阶段还可添加 {remaining} 门课程。</p>}
+            {facts.error && <Button onClick={facts.retry}>重试读取课程统计</Button>}
             <div className="lr-pick-list">
-                {loading ? (
-                    <Spin />
-                ) : rows.length ? (
-                    rows.map((c) => {
-                        const id = c.course_id,
-                            v = current(id)!,
-                            name = c.databaseContent!.name,
-                            exists = used.has(id);
-                        return (
-                            <div key={id} className="lr-pick-row">
-                                <Checkbox
-                                    disabled={exists}
-                                    checked={checked.includes(id)}
-                                    onChange={(e) =>
-                                        check(e.target.checked ? [...checked, id] : checked.filter((k) => k !== id))
-                                    }
-                                >
-                                    <strong>{name}</strong>
-                                    <small>
-                                        v{v.version_number} ·{' '}
-                                        <ChapterCount key={v.version_id} id={id} version={v.version_id} />
-                                    </small>
-                                </Checkbox>
-                                {!exists && (versions[id]?.length ?? 0) > 1 && (
-                                    <Select
-                                        aria-label={'选择发布版本 ' + name}
-                                        size="small"
-                                        value={v.version_id}
-                                        options={versions[id]?.map((x) => ({
-                                            value: x.version_id,
-                                            label: 'v' + x.version_number,
-                                        }))}
-                                        onChange={(value) => choose({ ...choice, [id]: value })}
-                                    />
-                                )}
-                                <span className={exists ? 'lr-in-route' : 'lr-reuse'}>
-                                    {exists ? '已在本路线' : '可复用'}
-                                </span>
-                            </div>
-                        );
-                    })
+                {rows.length ? (
+                    <table aria-label="课程选择列表">
+                        <thead>
+                            <tr>
+                                {['课程名称', '等级', '章节', '任务', '关联状态'].map((name) => (
+                                    <th key={name}>{name}</th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map(({ course_id: id, databaseContent, catalogCounts }) => {
+                                const info = facts.items[id];
+                                const exists = used.has(id);
+                                return (
+                                    <tr key={id}>
+                                        <td>
+                                            <Checkbox
+                                                disabled={exists}
+                                                checked={checked.includes(id)}
+                                                onChange={(e) =>
+                                                    setChecked(
+                                                        e.target.checked
+                                                            ? [...checked, id]
+                                                            : checked.filter((key) => id !== key),
+                                                    )
+                                                }
+                                            >
+                                                {databaseContent?.name}
+                                            </Checkbox>
+                                        </td>
+                                        <td>{info?.level ?? databaseContent?.level ?? '—'}</td>
+                                        <td>{info?.chapters ?? catalogCounts?.chapters ?? '—'} 章</td>
+                                        <td>{info?.tasks ?? catalogCounts?.tasks ?? '—'} 项</td>
+                                        <td>
+                                            <span data-in-route={exists}>{exists ? '已在本路线' : '可复用'}</span>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
                 ) : (
-                    <Empty description="暂无匹配的可用课程" />
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无匹配的可用课程" />
                 )}
             </div>
-        </Modal>
+        </AdminModal>
     );
 }

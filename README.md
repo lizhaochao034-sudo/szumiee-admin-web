@@ -1,8 +1,10 @@
 # 卓工协会综合管理后台 Web
 
-面向协会和训练营管理员的管理端，涵盖成员与组织、管理员账号、学习路线、课程、学习进度、排座、工程师认定、证书、徽章颁发、消息通知及资料管理。Agent 仅有界面入口，模型和工具能力待接入。
+面向协会和训练营管理员。主要模块包括成员与组织、管理员账号、学习路线、课程库、学习进度、座位表、工程师认定、证书、徽章、消息通知和资料管理。账号编码管理已提供规则预览。Agent 仅有界面入口，模型和工具能力待接入。
 
-**第一次接手**：只看页面框架可直接启动 Web。真实登录、查询和写入还需要同版管理 API、测试库和获授权的管理员账号。后端仓库名为 `admin-backend`，接口以该仓库的 `API_REFERENCE.md`、`tests/openapi_baseline.json` 为准。
+**首次运行**可以直接启动 Web 查看登录页。真实登录、查询和写入需要同版管理 API、测试库和获授权的管理员账号。联调时将后端仓库放在同级的 `admin-backend/` 目录，接口以其中的 `API_REFERENCE.md` 和 `tests/openapi_baseline.json` 为准。
+
+[快速开始](#快速开始) · [页面与操作流程](#页面与操作流程) · [待接入能力](#待接入能力) · [浏览器回归](#浏览器回归) · [提交前检查](#提交前检查)
 
 ## 快速开始
 
@@ -51,8 +53,10 @@ npm run start -- --port 5173
 |---|---|---|
 | 登录、权限或管理员操作 | [会话](src/features/auth/session.ts)、[账号请求](src/features/auth/accountRequests.ts) | 角色、写入能力、版本和会话失效 |
 | 路线及课程切换 | [学习工作区](src/admin-pages/learning/SharedLearningWorkspace.tsx)、[共享课程请求](src/features/learning-data/sharedCourseRepository.ts) | URL 选中项、草稿与发布快照、请求取消 |
+| 资料目录、搜索和移动 | [列表状态](src/features/engagement/library/useLibrary.tsx)、[目录与文件读写](src/features/engagement/library/data.ts) | 当前目录、跨目录搜索、选择范围和逐项回执 |
+| 资料上传、替换和下载 | [上传表单](src/features/engagement/library/UploadDialog.tsx)、[详情与编辑](src/features/engagement/library/DocumentDialog.tsx)、[文件请求](src/features/engagement/libraryFiles.ts) | 文件大小、内容版本和保存结果 |
 | 证书批量导出 | [证书归档](src/features/certifications/certificateArchive.ts) | 同步响应、文件完整性及下载权限 |
-| 通知和资料 | [请求封装](src/features/engagement/transport.ts)、[收件人选择](src/features/engagement/RecipientPicker.tsx) | 收件范围、确认、回执及去重 |
+| 消息通知 | [请求封装](src/features/engagement/transport.ts)、[收件人选择](src/features/engagement/RecipientPicker.tsx) | 收件范围、确认、回执及去重 |
 
 **异步能力边界**：后端已提供 `/api/auth/tasks` 下的任务接口，现有导出和通知按钮仍走原同步流程。仅部署 Redis 或 Worker 不会切换按钮行为。学校查询缓存由后端管理，前端无需连接 Redis。浏览器不得持有数据库、Redis 或签名密钥。
 
@@ -65,11 +69,42 @@ npm run start -- --port 5173
 | 可以查看，不能保存 | 查看 `/api/auth/me` 和 `/api/auth/learning/capabilities`、角色、业务映射、写开关及版本冲突。字段缺失按不可用处理 |
 | 预览测试拒绝启动 | 预览测试要求专用空代理构建，见下方浏览器回归。不要复用指向联调库的构建 |
 
-## 学习管理
+## 页面与操作流程
 
-登录后打开「学习管理 → 学习路线」。路线和课程通过同源 API 读取共享 PostgreSQL。独立建课同时要求课程基础写和版本写，记录实际管理员。路线草稿要求有效的业务创建人映射。界面读取会话与学习能力，服务端在提交时再次校验。见同版后端 `API_REFERENCE.md`。
+管理后台沿用公共布局计划 V2。学习工作区、成员管理、账号编码和资料管理采用通用组件规范 V1.7，共用搜索、筛选、弹窗键盘操作和未保存修改提示。座位表管理与账号编码管理分别是一级菜单。页面入口和写入操作受当前会话、`write_capabilities` 及学习模块能力约束。
 
-适用名单、路线发布和课程版本已有本地双端样例。首次有效打卡才报名并绑定已发布版本，路线升级不自动更换原报名版本。接口细节见[学习模块字段映射与接口约定](./docs/learning/字段映射与接口约定.md)。
+| 页面 | 登录后的路径 | 常用操作 |
+| --- | --- | --- |
+| 学习路线 V21 | `/learning/routes` | 搜索和切换路线、编排阶段与课程、维护适用成员、保存草稿、发布或归档 |
+| 课程库 V21 | `/learning/routes?view=courses` | 筛选和批量启停、按组沿用已有课程、维护章节、任务、资料和大作业 |
+| 成员管理 | `/people/members` | 搜索、组合筛选、逐项移除条件、编辑成员和批量导入。修改导入单元格时保留其他字段的错误提示 |
+| 账号编码管理 V2 | `/people/codes` | 有业务管理权限的账号可查看学校、专业编码规则并预览十位账号 |
+| 资料管理 V7 | `/documents` | 进入目录、跨目录搜索、上传、查看引用、编辑、替换、下载、批量移动和查看回收站入口 |
+
+### 课程保存、路线发布和成员名单
+
+1. **保存课程**。新课可以按组沿用已有课程，也可以通过单课 Excel 预检后追加或替换章节。保存时提交变更的课程内容并准备好可供路线引用的版本。管理员无需手动管理课程版本。遇到部分写入失败时，按页面提示核对已保存步骤再重试。
+2. **保存路线草稿**。此时才更新当前路线的课程引用。编辑课程不会改写其他路线或自动发布。已发布路线需要管理员另行确认重新发布，已有报名继续遵循服务端的绑定规则。
+3. **保存适用成员**。切换协会和训练营来源时保留待转入、待移出的成员。可以撤销变更。确认保存后名单单独生效，不触发路线发布。
+
+课程与章节的资料可按权限上传 PDF。提交顺序、并发校验和回读规则见[学习模块字段映射与接口约定](docs/learning/字段映射与接口约定.md)。
+
+### 资料管理
+
+资料管理采用 V7 原型和专项规范 V1.1。页面按当前目录合并展示直接子文件夹和文件。跨目录搜索只匹配文件，范围包括资料标题、原文件名、资料说明和历史分类。点击「定位」可回到文件所在目录。
+
+- **上传文件**。通用资料允许任意格式，单个文件须大于 0 B 且不超过 10 MiB。遇到同名项时可改标题或勾选「保留两份」。勾选后保留原输入，最终结果以服务端回执为准。
+- **详情与编辑**。可查看内容版本、课程使用记录、其他业务引用及受支持的图片预览。保存标题、位置和说明与确认替换文件分别提交。替换同名文件时会提示核对内容，确认替换会生成新的文件内容版本。
+- **批量移动**。选择范围限于当前页。发生冲突时可改名、使用建议名或只移动其余项目。结果条列出成功、失败及跳过项，支持进入目标目录。失败和跳过的项目保留勾选。
+
+### 待接入能力
+
+| 范围 | 当前行为 |
+| --- | --- |
+| [账号编码服务](src/features/account-codes/codeService.ts) | 学校与专业编码的读写、启停和关联人数待接入。十位账号由入学年份后两位、三位学校编码、两位专业编码和三位学生序号组成。预览不占号，示例不保存为真实配置。 |
+| 学习路线与课程库 | 前置课程、课程资料的 Word 上传、课程资料单项说明、章节资料整组说明，以及章节文件的自定义名称和说明仍待接入。其他支持的字段可正常提交。 |
+| 资料关联 | 缺少所属学习路线名称时显示「待接入」。已返回的课程和使用位置可正常查看。 |
+| [回收站服务](src/features/engagement/library/recycle.ts) | 数量、清单、完整引用检查、移入回收站、还原、彻底删除和清空待接入。当前页面提示已知引用，未接入服务时禁用执行，不调用旧归档接口代替删除。 |
 
 ## 代码组织与验收
 
@@ -85,12 +120,22 @@ src/
 ├── next/AdminClientApp.tsx      动态加载浏览器应用，关闭该组件的 SSR
 ├── features/
 │   ├── auth/                    登录、个人设置、成员与管理员账号、密码重置和账号导入
+│   ├── account-codes/           学校与专业编码、规则和十位预览
+│   │   ├── CodePage.tsx         列表、筛选、编辑和启停
+│   │   └── codeService.ts       编码配置服务的预留边界
 │   ├── learning-data/           共享学习数据读取与写入
 │   │   ├── sharedCourseRepository.ts 共享学习请求与仓库接口
+│   │   ├── sharedCourseVersions.ts    课程保存、可用内容及历史快照读取
 │   │   └── sharedLearningSnapshot.ts 路线与课程快照读取及草稿转换
-│   ├── learning-routes/         路线编排与发布
-│   ├── course-library/          课程、章节、大作业、资料与内容版本
-│   │   └── NewStandaloneCourse.tsx 独立课程草稿与可用版本创建
+│   ├── learning-routes/         路线编排、适用成员、归档和发布
+│   │   ├── RouteArrangement.tsx 阶段、课程与详情三栏
+│   │   └── hooks/useRouteMembers.ts  按账号合并名单和转入移出变更
+│   ├── course-library/          课程、章节、任务、资料与大作业
+│   │   ├── SharedCourseCatalog.tsx 目录、引用与启停
+│   │   ├── SharedCourseDetails.tsx 课程及单章编辑
+│   │   ├── NewStandaloneCourse.tsx 新建和中断恢复
+│   │   ├── courseSave.ts        正文提交、回读和可用状态确认
+│   │   └── assignmentDrafts.ts  作业暂存、沿用与逐项提交
 │   ├── learning-progress/       学习名单、详情与统计
 │   │   ├── ProgressReport.tsx      正式课程完成情况与报名明细
 │   │   └── ReleasedCourseAudit.tsx 发布课程人数与名单核对
@@ -104,10 +149,21 @@ src/
 │   │   ├── ManualAward.tsx        非审核批量授级与逐人证书核验
 │   │   ├── certificateArchive.ts  按批次校验证书 ZIP 目录、PDF 大小和正文完整性
 │   │   └── badgeDefinition.ts     图标上传、徽章定义保存和固定版本核对
-│   ├── engagement/              通知发送及资料目录（useLibraryPages 累积目录和文件批次）
+│   ├── engagement/              消息通知与资料管理
 │   │   ├── index.ts             通知与资料的公开路由入口
-│   │   ├── libraryFiles.ts      资料新建、替换、回执核对及固定版本下载校验
-│   │   └── uploadCourseBinding.ts  固定资料内容版本并追加到课程草稿
+│   │   ├── LibraryPage.tsx       资料列表、工具栏、选择范围与结果反馈
+│   │   ├── library-page.css      资料页与配套弹窗样式
+│   │   ├── libraryFiles.ts       上传、替换、预览与固定版本下载校验
+│   │   └── library/
+│   │       ├── useLibrary.tsx    当前路径、搜索、排序、分页和返回定位
+│   │       ├── data.ts           目录与文件读取、同名检查和元数据写入
+│   │       ├── FolderDialog.tsx  文件夹维护与保存位置目录树
+│   │       ├── UploadDialog.tsx  选择文件、标题校验与同名确认
+│   │       ├── DocumentDialog.tsx 详情、关联、编辑和内容替换
+│   │       ├── MoveDialog.tsx    目标预检、批量移动与逐项结果
+│   │       ├── DeleteDialog.tsx  引用保护和删除确认
+│   │       ├── RecyclePage.tsx   回收站页面、还原和清空入口
+│   │       └── recycle.ts        回收站服务契约及已知引用判断
 │   ├── seating/                 年度排座和布局
 │   └── agent/                   Agent 设置界面与未接入状态
 ├── layouts/admin/               登录后的公共外壳、标准与宽版正文容器及助手
@@ -115,7 +171,17 @@ src/
 │   ├── dashboard/               协会概览
 │   └── learning/
 │       └── SharedLearningWorkspace.tsx 协调路线与课程视图、URL 选中状态和读取
-└── shared/                      共享页头、分页、读取钩子与静态资源
+└── shared/                      共享控件、分页、读取钩子与静态资源
+    ├── AdminModal.tsx             弹窗布局、取消按钮与焦点恢复
+    ├── AdminSearchInput.tsx       列表搜索输入与清除
+    ├── usePageLeave.ts            编辑离开与保存中保护
+    ├── useAdminModalKeyboard.ts   弹窗键盘导航
+    ├── useAdminModalViewport.ts   可见视口及软键盘适配
+    ├── AdminColumnFilter.tsx      列筛选与暂选条件
+    ├── AdminEditableTable.tsx     行编辑、选择和排序
+    ├── AdminResourceEditor.tsx    资料分组、上传和链接
+    ├── adminViewSession.ts        当前账号的视图和返回位置
+    ├── admin-tokens.css           试点范围内的样式变量
     ├── LearningPageHeader.tsx     学习页面共用的标题与操作区
     ├── Pagination.tsx             列表分页条
     ├── http/client.ts             同源请求前缀、Cookie 与错误体解析
@@ -159,17 +225,20 @@ docs/
 
 | 入口 | 状态与展示职责 |
 | --- | --- |
-| learning-routes/RouteArrangement.tsx | hooks/useRouteArrangement 处理选择、编排与离开保护。arrangement 放阶段模型、章节数和详情，dialogs 放课程选择、添加和升级 |
+| learning-routes/RouteArrangement.tsx | hooks/useRouteArrangement 处理选择、编排与离开保护。arrangement 展示课程及章节内容，dialogs/SharedPicker 选择已有课程 |
+| learning-routes/SharedRouteRecipientsDialog.tsx | 适用成员子页、批量转入移出、复核和保存 |
+| course-library/SharedCourseDetails.tsx | 课程和章节表单、沿用、资料、Excel 与大作业，按层级应用更改 |
+| account-codes/CodePage.tsx | 学校和专业分别维护查询、状态、页码及编辑弹窗 |
 | learning-routes/SharedRouteManagement.tsx | hooks/useSharedRouteManagement 协调草稿、发布与路线切换，routeManagement/model 保存工作区类型 |
 | certifications/CertificationPage.tsx | applications 放申请列表、筛选、材料、审核详情与公共选项 |
-| engagement/LibraryPage.tsx | library/useLibrary 管理目录、搜索和文件操作，library/folders 定义路径与标识 |
+| engagement/LibraryPage.tsx | library/useLibrary 协调当前目录、搜索和选择。library/Rows 提供列表摘要与关联展示，操作弹窗按职责分开 |
 | learning-progress/ProgressRoster.tsx | roster 放名单查询、筛选、统计展示与分页模型 |
 
 维护时从入口追踪到对应状态和子组件。共享课程作业由编排中的 CourseDetail 复用。
 
 ## 浏览器回归
 
-使用独立测试副本，避免覆盖运行中的 .next。Node.js 24 下先执行 npm ci，准备 Chromium。开发与预览分开执行，端口可用 PLAYWRIGHT_PORT 覆盖。
+使用独立测试副本，避免覆盖日常运行的 `.next/`。在 Node.js 24 下先执行 `npm ci`。下列命令使用前端隔离响应，构建时将代理指向本机不可用端口。
 
 ~~~bash
 npx playwright install chromium
@@ -177,20 +246,29 @@ node --test scripts/check-dependencies.test.mjs
 npm run test:e2e -- --list
 npm run test:e2e -- member-workbook.spec.ts
 ADMIN_API_PROXY_TARGET=http://127.0.0.1:1 npm run build
-npm run test:e2e -- -c playwright.preview.config.ts
+npm run test:e2e -- -c playwright.preview.config.ts \
+  account-codes.spec.ts member-enrollment.spec.ts learning.spec.ts learning-members.spec.ts \
+  course-workflow.spec.ts course-recovery.spec.ts engagement-listing.spec.ts library-download.spec.ts
 ~~~
 
-开发默认 4178，预览默认 14880。预览会读取构建产物核对代理，单独在启动时改环境变量不足以隔离。测试不复用已有服务。完整回归中的实联用例还需要同级 admin-backend、其 .venv 和 PostgreSQL 18 工具，可用 ADMIN_API_DIR 指定后端绝对路径。仅使用独占测试环境，勿载入日常数据库配置。
+开发测试默认使用 4178，预览测试默认使用 14880，可用 `PLAYWRIGHT_PORT` 覆盖。测试不复用已有服务。预览会检查构建产物中的代理目标，需在构建前设置 `ADMIN_API_PROXY_TARGET`。
 
 ### 当前测试范围
 
-本地已验证版本曾完成两轮各 352 项浏览器回归。这个数量是历史基线，当前分支以 Playwright 实际收集的用例为准。教师指派与具体学员分配的旧用例已归档。
+| 隔离测试 | 核对内容 |
+| --- | --- |
+| `account-codes`、`member-enrollment` | 菜单权限、预留提示、账号预览、录入校验和离开保护 |
+| `learning`、`learning-members` | 路线编排、归档、名单筛选、转入移出和并发检查 |
+| `course-workflow`、`course-recovery` | 单次保存、路线采用、独立发布、失败回读及重试 |
+| `engagement-listing`、`library-download` | 目录分页、搜索定位、引用保护、回收站禁用、预览与下载校验 |
+
+完整预览回归使用 `npm run test:e2e -- -c playwright.preview.config.ts`。其中部分用例会启动真实测试后端，需要同级 `admin-backend/`、其 `.venv` 和 PostgreSQL 18 工具。可用 `ADMIN_API_DIR` 指定后端绝对路径。仅在独占测试环境中运行，勿载入日常数据库配置。
 
 [Playwright 工作流](.github/workflows/playwright.yml) 在 push、pull request 或手动触发时执行。工作流只检出前端，未自动准备同级管理 API、Python 虚拟环境及完整数据库工具。单独上传前端后，若失败位置是 batch2、3、5、7 的 live 用例，先核查测试环境。依赖检查器自身的单元测试与下面的实际分层检查也应分别判读。
 
 ## 依赖检查
 
-本次检查覆盖 164 个源码文件，识别出 554 条本地引用、97 条跨业务引用和 4 条已登记的导航例外。反向依赖和运行时循环均为 0。唯一未出现在运行路径中的 [routeManagement/model.tsx](src/features/learning-routes/routeManagement/model.tsx) 提供学习路线类型定义，仍需保留。
+运行下列命令核对模块分层、运行时循环和导航例外。查看资料管理时以 `LibraryPage.tsx` 与 `library/` 为入口。旧的 `FilePanel.tsx`、`RouteArchiveDialog.tsx`、`UploadCoursePicker.tsx`、`uploadCourseBinding.ts`、`useLibraryPages.ts` 不在当前页面的运行路径上。
 
 在 Web 仓库根目录使用 Node.js 24 和 Git。脚本从自身位置定位仓库，仅使用 Node.js 内置模块和本地 Git，无需安装 npm 依赖。
 
@@ -205,7 +283,7 @@ node scripts/check-code-style.mjs --check scripts/check-dependencies.mjs
 - 从 `src/app/layout.tsx`、`src/app/[[...path]]/page.tsx` 出发，跟踪静态导入、转导出和字符串字面量动态导入。扫描器识别相对路径、`/src/` 和 `@/`（按 src 解析），不负责给构建器配置别名。纯类型边参与分层检查，不参与运行时可达性和循环检查。
 - `diagnostics` 列出逆向依赖、未解析的本地路径，以及扫描识别到的非字面量 `import()`、`import.meta.glob()` 或 `require()` 等不支持写法，有诊断时退出 `1`。`--details` 展开跨 feature 引用供人工核对公开入口。`noRuntimePath` 列出未从入口到达的非声明源码，仅供盘点，判定删除前还需检查测试与兼容用途。运行时循环附带 cycle 路径。
 
-`baseline` 仅允许以下四个源文件各保留一条到 `src/app/navigation.ts` 的静态引用，其他文件回引或同一文件新增第二条均会触发诊断。
+依赖检查脚本保留如下导航例外范围。当前成员列表不再直接引用 `navigation.ts`，实际调用以检查输出为准。
 
 | 调用方（`src/features/` 下） | 已有用途 |
 | --- | --- |

@@ -35,13 +35,19 @@ async function openUpload(page: Page) {
         if (request.method() !== 'GET') writes.push(request.method() + ' ' + new URL(request.url()).pathname);
     });
     const draft = await openCourseResources(page);
-    const area = page.getByRole('region', { name: '上传本机 PDF' });
-    const choose = area.getByLabel('本机 PDF', { exact: true });
-    const upload = area.getByRole('button', { name: '上传到资料库' });
-    const bind = area.getByRole('button', { name: '绑定此 PDF' });
-
-    await expect(upload).toBeDisabled();
-    return { draft, area, choose, upload, bind, writes, errors };
+    await page.getByRole('button', { name: '添加资料' }).click();
+    const area = page.getByRole('dialog', { name: '添加资料' });
+    const choose = area.getByLabel('选择资料文件');
+    const add = area.getByRole('button', { name: '添加资料' });
+    const upload = page.getByRole('button', { name: '保存课程', exact: true });
+    await expect(add).toBeDisabled();
+    async function stage(name = filename, buffer = pdf) {
+        await choose.setInputFiles({ name, mimeType, buffer });
+        await add.click();
+        await expect(area).toBeHidden();
+        expect(writes).toEqual([]);
+    }
+    return { draft, area, choose, add, upload, stage, writes, errors };
 }
 
 const uploadRequest = 'POST /api/auth/library/files';
@@ -70,25 +76,25 @@ for (const scenario of invalid) {
             if (scenario === '错误大小') json['size_bytes']++;
             return route.fulfill({ status: scenario === '非约定成功码' ? 200 : 201, json });
         });
-        const { area, choose, upload, bind, writes, errors } = await openUpload(page);
-
-        await choose.setInputFiles({ name: filename, mimeType, buffer: pdf });
-        await upload.dblclick();
-        await expect(area.getByRole('alert')).toContainText('上传结果未确认');
-        await expect(area.getByRole('status')).toHaveCount(0);
-        await expect(bind).toHaveCount(0);
-        await expect(upload).toBeDisabled();
-        await expect(choose).toHaveValue(/讲义\+一\.PDF$/);
+        const { stage, upload, writes, errors } = await openUpload(page);
+        await stage();
+        await upload.evaluate((element: HTMLButtonElement) => {
+            element.click();
+            element.click();
+        });
+        const warning = page.getByRole('alert').filter({ hasText: '上传结果未确认' });
+        await expect(warning).toBeVisible();
         await expect(page.getByLabel('课程名称', { exact: true })).toHaveValue('未保存课程名');
-        await choose.setInputFiles({ name: '另一份.pdf', mimeType, buffer: pdf });
+        await expect(page.getByText(filename, { exact: true })).toBeVisible();
+        await upload.click();
+        await expect(warning).toBeVisible();
         await expect(upload).toBeEnabled();
-        await expect(area.getByRole('alert')).toHaveCount(0);
         expect({ writes, errors }).toEqual({ writes: [uploadRequest], errors: [] });
     });
 }
 
 test('课程 PDF 明确拒绝可重试，确认上传和绑定后仅手动保存写入草稿', async ({ page }) => {
-    const { draft, area, choose, upload, bind, writes, errors } = await openUpload(page);
+    const { draft, stage, upload, writes, errors } = await openUpload(page);
     const attachment = {
         name: filename,
         oss_key: null,
@@ -98,8 +104,6 @@ test('课程 PDF 明确拒绝可重试，确认上传和绑定后仅手动保存
     };
     const saved = { ...draft, name: '未保存课程名', materials: [attachment], draft_revision: 'b'.repeat(64) };
     let uploads = 0;
-    let isSaved = false;
-    let reads = 0;
 
     await page.route(files, (route) => {
         const body = route.request().postDataBuffer()!;
@@ -118,68 +122,73 @@ test('课程 PDF 明确拒绝可重试，确认上传和绑定后仅手动保存
             materials: [attachment],
             name: saved['name'],
         });
-        isSaved = true;
+
         return route.fulfill({ json: saved });
     });
-    await page.route(course, (route) => {
-        if (isSaved) reads++;
-        return route.fulfill({ json: isSaved ? saved : draft });
-    });
-    await choose.setInputFiles({ name: filename, mimeType, buffer: pdf });
+    await page.route(course + '/versions', (route) =>
+        route.fulfill({
+            status: 201,
+            json: {
+                course_id: draft.course_id,
+                version_number: 2,
+                version_id: '00000000-0000-4000-8000-000000000002',
+                draft_revision: saved.draft_revision,
+                status: 'published',
+            },
+        }),
+    );
+    await stage();
     await upload.click();
-    await expect(area.getByRole('alert')).toContainText('422');
+    await expect(page.locator('.ce-feedback')).toContainText(/422|文件无效/);
     await expect(upload).toBeEnabled();
-    await expect(bind).toHaveCount(0);
-    await upload.dblclick();
-    await expect(area.getByRole('status')).toHaveText('已上传 ' + filename + ' · 内容 v1');
-    await expect(upload).toBeDisabled();
-    const unbind = page.getByRole('button', { name: '解除绑定 ' + filename + ' v1' });
-
-    await expect(unbind).toHaveCount(0);
-    await bind.click();
-    await expect(bind).toBeDisabled();
-    await expect(unbind).toHaveCount(1);
-    await unbind.click();
-    await expect(bind).toBeEnabled();
-    await bind.click();
-    expect(writes).toEqual([uploadRequest, uploadRequest]);
-    await page.getByRole('button', { name: '保存草稿', exact: true }).click();
-    await expect(page.getByText('课程草稿已保存。')).toBeVisible();
-    await expect.poll(() => reads).toBeGreaterThan(0);
-    await page.getByText('课程资源设置', { exact: true }).click();
-    await expect(unbind).toBeVisible();
-    expect(writes).toEqual([uploadRequest, uploadRequest, 'PUT /api/auth/learning/courses/course-1/draft']);
+    expect(writes).toEqual([uploadRequest]);
+    await upload.evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+    });
+    await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
+    await expect(page.getByText(filename, { exact: true })).toBeVisible();
+    expect(writes).toEqual([
+        uploadRequest,
+        uploadRequest,
+        'PUT /api/auth/learning/courses/course-1/draft',
+        'POST /api/auth/learning/courses/course-1/versions',
+    ]);
+    await page.getByRole('button', { name: '编辑课程', exact: true }).click();
+    await page.getByRole('button', { name: '移除', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '移除' }).click();
+    await expect(page.getByText(filename, { exact: true })).toHaveCount(0);
+    expect(writes).toHaveLength(4);
     expect(errors).toEqual([]);
 });
 
 test('课程 PDF 拒绝空文件、伪格式、超限和无效文件名，未上传时不写入', async ({ page }) => {
-    const { area, choose, upload, bind, writes, errors } = await openUpload(page);
+    const { area, choose, add, writes, errors } = await openUpload(page);
     const oversized = Buffer.alloc(MAX_BYTES + 1);
 
     pdf.copy(oversized);
     await page.route(files, (route) => route.fulfill({ status: 422, json: { detail: '服务端拒绝' } }));
     for (const { name, buffer, error } of [
-        { name: '空.pdf', buffer: Buffer.alloc(0), error: '请选择 PDF 文件' },
-        { name: '伪.pdf', buffer: Buffer.from('broken'), error: '请选择 PDF 文件' },
-        { name: '讲义.txt', buffer: pdf, error: '请选择 PDF 文件' },
-        { name: '超限.pdf', buffer: oversized, error: '10 MiB' },
+        { name: '空.pdf', buffer: Buffer.alloc(0), error: /格式不支持|不是有效的 PDF/ },
+        { name: '伪.pdf', buffer: Buffer.from('broken'), error: /格式不支持|不是有效的 PDF/ },
+        { name: '讲义.txt', buffer: pdf, error: /格式不支持|不是有效的 PDF/ },
+        { name: '超限.pdf', buffer: oversized, error: '10 MB' },
         { name: '讲'.repeat(252) + '.pdf', buffer: pdf, error: '文件名' },
         { name: '隐\u200b形.pdf', buffer: pdf, error: '文件名' },
     ]) {
         await choose.setInputFiles({ name, mimeType, buffer });
-        await upload.click();
         await expect(area.getByRole('alert')).toContainText(error);
-        await expect(bind).toHaveCount(0);
+        await expect(add).toBeDisabled();
         expect(writes).toEqual([]);
     }
 
     await choose.setInputFiles([]);
-    await expect(upload).toBeDisabled();
+    await expect(add).toBeDisabled();
     expect(errors).toEqual([]);
 });
 
 test('课程 PDF 接受恰好 10 MiB 与 255 字符文件名，标题按 120 个字符截取', async ({ page }) => {
-    const { area, choose, upload, bind, writes, errors } = await openUpload(page);
+    const { stage, upload, writes, errors, draft } = await openUpload(page);
     const name = '讲'.repeat(119) + '𠮷' + '义'.repeat(131) + '.pdf';
     const title = '讲'.repeat(119) + '𠮷';
     const buffer = Buffer.alloc(MAX_BYTES);
@@ -193,9 +202,34 @@ test('课程 PDF 接受恰好 10 MiB 与 255 字符文件名，标题按 120 个
         expect(body.includes(Buffer.from('name="title"\r\n\r\n' + title + '\r\n'))).toBe(true);
         return route.fulfill({ status: 201, json: { ...detail, title, filename: name, size_bytes: MAX_BYTES } });
     });
-    await choose.setInputFiles({ name, mimeType, buffer });
+    await page.route(course + '/draft', async (route) => {
+        const content = route.request().postDataJSON();
+        expect(content.materials[0]).toMatchObject({
+            name: title,
+            library_file_id: detail.file_id,
+            library_content_version: 1,
+        });
+        await route.fulfill({ json: { ...draft, ...content, draft_revision: 'c'.repeat(64) } });
+    });
+    await page.route(course + '/versions', (route) =>
+        route.fulfill({
+            status: 201,
+            json: {
+                course_id: draft.course_id,
+                version_number: 2,
+                version_id: '00000000-0000-4000-8000-000000000002',
+                draft_revision: 'c'.repeat(64),
+                status: 'published',
+            },
+        }),
+    );
+    await stage(name, buffer);
     await upload.click();
-    await expect(area.getByRole('status')).toHaveText('已上传 ' + title + ' · 内容 v1');
-    await expect(bind).toBeEnabled();
-    expect({ writes, errors }).toEqual({ writes: [uploadRequest], errors: [] });
+    await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
+    expect(writes).toEqual([
+        uploadRequest,
+        'PUT /api/auth/learning/courses/course-1/draft',
+        'POST /api/auth/learning/courses/course-1/versions',
+    ]);
+    expect(errors).toEqual([]);
 });

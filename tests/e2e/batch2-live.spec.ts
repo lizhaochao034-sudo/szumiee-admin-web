@@ -98,29 +98,36 @@ test('真实 API：保存资料、刷新、成员编辑与培训、任命及撤�
         const headers = page.getByRole('columnheader');
         await expect(headers).toHaveText([
             '',
+            '序号',
             '姓名／账号',
-            /学校/,
+            '学校',
+            '专业',
             '年级',
             '部门',
-            /身份/,
+            '身份',
             '协会状态',
-            /培训状态/,
+            '培训状态',
             '操作',
         ]);
-        const cells = row.getByRole('cell');
-        await expect(cells.nth(1)).toContainText('验证成员');
-        await expect(cells.nth(1)).toContainText('batch2member');
-        await expect(cells.nth(2)).toHaveText('甲校');
-        await expect(cells.nth(3)).toHaveText('2026');
-        await expect(cells.nth(4)).toHaveText('部门');
-        await expect(cells.nth(5)).toHaveText('学员');
-        await expect(cells.nth(6)).toHaveText('在会');
-        await expect(cells.nth(7)).toHaveText(/培训中|正在培训/);
+        const columns = (await headers.allTextContents()).map((label) => label.trim());
+        const cell = (field: string) => row.getByRole('cell').nth(columns.indexOf(field));
+        await expect(cell('序号')).toHaveText(/^\d+$/);
+        await expect(cell('姓名／账号')).toContainText('验证成员');
+        await expect(cell('姓名／账号')).toContainText('batch2member');
+        await expect(cell('学校')).toHaveText('甲校');
+        await expect(cell('专业')).toHaveText('—');
+        await expect(cell('年级')).toHaveText('2026');
+        await expect(cell('部门')).toHaveText('部门');
+        await expect(cell('身份')).toHaveText('学员');
+        await expect(cell('协会状态')).toHaveText('在会');
+        await expect(cell('培训状态')).toHaveText(/培训中|正在培训/);
         await row.getByRole('button', { name: '查看详情' }).click();
-        await page.getByRole('dialog').getByRole('button', { name: '编辑资料' }).click();
-        await page.getByLabel('院校', { exact: true }).fill('乙校');
+        const profile = page.getByRole('dialog', { name: '成员详情' });
+        await expect(profile).toContainText('工程');
+        await profile.getByRole('button', { name: '编辑资料' }).click();
+        await profile.getByLabel('学校', { exact: true }).fill('乙校');
         const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/members/m1'));
-        await page.getByRole('button', { name: '保存资料' }).click();
+        await profile.getByRole('button', { name: '保存', exact: true }).click();
         expect((await saved).ok()).toBeTruthy();
         await expect(page.getByRole('dialog')).toContainText('乙校');
         await page.keyboard.press('Escape');
@@ -128,13 +135,13 @@ test('真实 API：保存资料、刷新、成员编辑与培训、任命及撤�
         await row.getByRole('checkbox').check();
         await page.getByRole('row').filter({ hasText: 'inactive-member' }).getByRole('checkbox').check();
         await page.getByRole('button', { name: '批量调整培训状态' }).click();
-        await page.getByRole('button', { name: '确认提交' }).click();
-        await expect(page.getByText(/m1：已更新|m1：无需修改/)).toBeVisible();
-        await expect(page.getByText(/m2：无当前学员任期/)).toBeVisible();
+        await page.getByRole('button', { name: '确认调整' }).click();
+        await expect(page.getByText(/验证成员\s*(已更新|无需调整)/)).toBeVisible();
+        await expect(page.getByText(/无任期成员\s*无当前学员任期/)).toBeVisible();
         const retry = page.waitForRequest((request) => request.url().endsWith('/members/training-status-changes'));
-        await page.getByRole('button', { name: '仅重试失败项' }).click();
+        await page.getByRole('button', { name: '重试失败项' }).click();
         expect((await retry).postDataJSON().account_ids).toEqual(['m2']);
-        await expect(page.getByText('m2：无当前学员任期', { exact: true })).toBeVisible();
+        await expect(page.getByText(/无任期成员\s*无当前学员任期/)).toBeVisible();
         await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).last().click();
         await row.getByRole('button', { name: '查看详情' }).click();
         await expect(page.getByRole('dialog').getByRole('button', { name: '任命管理员' })).toHaveCount(0);
@@ -181,7 +188,8 @@ test('真实 API：保存资料、刷新、成员编辑与培训、任命及撤�
         const activeList = await activeReadback;
 
         expect(activeList.ok()).toBe(true);
-        expect((await activeList.json())['items'].map((item) => item['account'])).not.toContain('batch2member');
+        const activeAccounts: { items: { account: string }[] } = await activeList.json();
+        expect(activeAccounts['items'].map((item) => item['account'])).not.toContain('batch2member');
         await expect(admin).toHaveCount(0);
         await page.goto('/people/admins?status=disabled');
         await expect(admin).toContainText('已停用');

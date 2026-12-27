@@ -1,4 +1,6 @@
 // 协调共享路线读取、编辑、保存和发布操作。
+import { useLocalDraft } from '../../../shared/AdminDraftScope';
+import { useAdminConfirm } from '../../../shared/useAdminConfirm';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CourseRecord, RouteContent, RouteRecord } from '../../learning-data/types';
 import { sharedRoutePublication, type SharedRouteRecipients } from '../../learning-data/sharedRoutePublication';
@@ -8,7 +10,6 @@ import { mapCourse } from '../../learning-data/sharedLearningSnapshot';
 import type { SharedCourseDetail } from '../../learning-data/sharedCourseRepository';
 import type { Version } from '../../learning-data/sharedCourseVersions';
 import { type RouteArrangementHandle } from '../RouteArrangement';
-import { type WorkflowMode } from '../RouteWorkflow';
 import { type SharedRouteManagementProps, type Editor, type Preview, type Operation } from '../routeManagement/model';
 
 // 协调共享路线读取、编辑、保存和发布操作。
@@ -20,16 +21,19 @@ export function useSharedRouteManagement({
     headerActions,
     sharedDraftActions,
     selectedRouteId,
+    rosterRouteId,
+    setRosterRouteId,
     onSelectRoute,
     canCreateCourse,
     onOpenSharedCourse,
-    onEditSharedChapter,
+    onEditSharedCourse,
     detailPending,
     detailError,
     retryDetail,
     loadRoute,
     loadCourse,
 }: SharedRouteManagementProps) {
+    const confirmAction = useAdminConfirm();
     const [routeId, setRouteId] = useState<string | null>(null);
     const [createOpen, setCreateOpen] = useState(false);
     const [createError, setCreateError] = useState<string>();
@@ -49,19 +53,17 @@ export function useSharedRouteManagement({
     const [courseSelection, setCourseSelection] = useState<{ stageId: string; courseId: string }>();
     const [arrangementPending, setArrangementPending] = useState(false);
     const arrangement = useRef<RouteArrangementHandle>(null);
-    const [workflow, setWorkflow] = useState<{ mode: WorkflowMode; id: string }>();
-    const [info, setInfo] = useState<{ id: string; name: string; description: string; stamp?: string }>();
+    const [workflow, setWorkflow] = useState<{ id: string }>();
     const [draftEditor, setEditor] = useState<Editor | null>(null);
     // 没有写入接口即只读，后面的编辑态判断都以它为前提。
     const canCreate = Boolean(sharedDraftActions);
     // 写入接口被收回时立即丢弃残留的编辑态，保证渲染与写入入口一致。
     const editor = canCreate ? draftEditor : null;
     const [preview, setPreview] = useState<Preview | null>(null);
-    const [releasePreview, setReleasePreview] = useState<{ routeId: string; selectionId: string | undefined }>();
     const [operation, setOperation] = useState<Operation | null>(null);
     const [check, setCheck] = useState<'draft' | null>(null);
     const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
-    const [rosterRouteId, setRosterRouteId] = useState<string>();
+
     const [sharedRelease, setSharedRelease] = useState<{
         id: string;
         stamp: string;
@@ -75,8 +77,28 @@ export function useSharedRouteManagement({
     }>();
     const [recipientReload, setRecipientReload] = useState(0);
     // 草稿按结构比较判断未保存修改；未应用的编排由 arrangementPending 另行上报。
+    const referenceChanged = Boolean(
+        activeContent()?.stages.some((stage) =>
+            stage.courses.some((item) => {
+                const course = snapshot.courses.find((entry) => entry.course_id === item.course_id);
+                return (
+                    course?.databaseStatus === 'active' &&
+                    !!course.availableNumber &&
+                    course.availableNumber > (item.sharedVersionNumber ?? 0)
+                );
+            }),
+        ),
+    );
+    function activeContent() {
+        return (
+            editor?.content ??
+            (snapshot.routes.find((route) => route.route_id === (selectedRouteId ?? routeId)) ?? snapshot.routes[0])
+                ?.draft
+        );
+    }
     const dirty = editor !== null && JSON.stringify(editor.initial) !== JSON.stringify(editor.content);
     const busy = operation !== null;
+    useLocalDraft(false, busy);
     // 提交锁用 ref 立即生效，避免同一帧内的重复点击绕过异步的 busy 状态。
     const submitLock = useRef(false);
     // 用 ref 转发最新的 onDirty，回调变化不会触发额外的 layout effect。
@@ -93,10 +115,27 @@ export function useSharedRouteManagement({
     useLayoutEffect(() => () => dirtyCallback.current(false), []);
 
     // 外部指定优先于内部选择，二者都没有时回退到首条路线。
+    // 历史记录切换通过外层离开保护后，解除旧路线的编辑态和临时弹层。
+    const [previousSelection, setPreviousSelection] = useState(selectedRouteId);
+    if (previousSelection !== selectedRouteId) {
+        setPreviousSelection(selectedRouteId);
+        if (draftEditor?.id !== selectedRouteId) {
+            setEditor(null);
+            setNotice(null);
+            setCheck(null);
+        }
+        setWorkflow(undefined);
+        setPreview(null);
+        setCreateOpen(false);
+        setNewCourse(undefined);
+        setCourseDirty(false);
+        setSharedRelease(undefined);
+        setCourseSelection(undefined);
+    }
     const requestedRouteId = selectedRouteId ?? routeId;
     // 选中的路线被删除后回退到首条，避免工作区空白。
     const activeRoute = snapshot.routes.find((route) => route.route_id === requestedRouteId) ?? snapshot.routes[0];
-    // 详情加载中或加载失败时，编辑、草稿预览与发布都应被阻断。
+    // 详情加载中或加载失败时，编辑与发布都应被阻断。
     const activeDetailReady = !detailPending && !detailError;
     // 只有带服务端草稿与更新时间的路线才可编辑，其余只读。
     const canEdit =
@@ -133,8 +172,8 @@ export function useSharedRouteManagement({
         setCourseDirty(false);
         if (notice) setNotice({ type: 'success', text: notice });
     }
-    function cancelCourse() {
-        if (courseSaving || (courseDirty && !window.confirm('课程有未保存的修改，确定放弃并返回？'))) return;
+    async function cancelCourse() {
+        if (courseSaving || (courseDirty && !(await confirmAction('放弃课程修改并返回？')))) return;
         closeCourse();
     }
     // 写入期间暂停名单主体切换，避免把旧路线的名单带给新的选择。
@@ -157,7 +196,7 @@ export function useSharedRouteManagement({
         ? '请等待路线详情加载完成。'
         : staleEditor
           ? '请先核对服务端最新草稿。'
-          : dirty || arrangementPending
+          : dirty || arrangementPending || referenceChanged
             ? '请先保存路线草稿。'
             : !recipientState?.value
               ? '请先读取适用成员名单。'
@@ -169,12 +208,6 @@ export function useSharedRouteManagement({
         Boolean(publishStamp);
     // 名称是保存草稿的唯一必填项，和本地版一样在提交后才提示。
     const nameMissing = Boolean(check && content && !content.name.trim());
-    const draft = content ?? activeRoute?.draft;
-    // URL 返回/前进也会切换路线，立即隐藏旧弹窗并清除它的打开状态。
-    const selectionId = activeRoute?.route_id;
-    const showRelease =
-        releasePreview && releasePreview.routeId === displayedId && releasePreview.selectionId === selectionId;
-    if (releasePreview && !showRelease) setReleasePreview(undefined);
     useEffect(() => {
         // 名单随当前展示路线与重读计数刷新，同一路线已有结果时不重复请求。
         if (!sharedId || rosterRouteId === sharedId) return;
@@ -206,13 +239,12 @@ export function useSharedRouteManagement({
     function selectRoute(id: string) {
         // 正在写入，或点击的正是当前展示路线时直接返回，避免重复确认。
         if (submitLock.current || (id === displayedId && (!onSelectRoute || id === selectedRouteId))) return;
-        guardArrangement((transform) => {
-            if (hasRouteChanges(transform) && !window.confirm('当前路线有未保存的修改。放弃修改并切换路线？')) return;
+        guardArrangement(async (transform) => {
+            if (hasRouteChanges(transform) && !(await confirmAction('放弃修改并切换路线？'))) return;
             if (onSelectRoute) onSelectRoute(id);
             else setRouteId(id);
             setEditor(null);
-            setReleasePreview(undefined);
-            setRosterRouteId(undefined);
+
             setSharedRelease(undefined);
             setCheck(null);
             setNotice(null);
@@ -285,8 +317,8 @@ export function useSharedRouteManagement({
      */
     function exitEditor() {
         if (submitLock.current) return;
-        guardArrangement((transform) => {
-            if (hasRouteChanges(transform) && !window.confirm('当前路线有未保存的修改。放弃修改并退出编辑？')) return;
+        guardArrangement(async (transform) => {
+            if (hasRouteChanges(transform) && !(await confirmAction('放弃修改并退出路线编辑？'))) return;
             setEditor(null);
             setCheck(null);
             setNotice(null);
@@ -397,14 +429,23 @@ export function useSharedRouteManagement({
         }));
         setCourseSelection({ stageId, courseId: course.course_id });
         setNewCourse(undefined);
-        setNotice({ type: 'success', text: '课程已发布并加入路线草稿。请保存路线草稿。' });
+        setNotice({ type: 'success', text: '课程已保存并加入路线草稿。请保存路线草稿。' });
     }
 
     function saveDraft() {
-        if (!editor || !sharedDraftActions || !activeDetailReady || staleEditor || submitLock.current) return;
+        if (
+            !editor ||
+            !sharedDraftActions ||
+            !activeDetailReady ||
+            staleEditor ||
+            submitLock.current ||
+            (!dirty && !arrangementPending && !referenceChanged)
+        )
+            return;
         guardArrangement((transform) => {
             // 应用和保存可能处于同一轮 React 更新，直接使用转换后的路线内容。
             const content = transform(editor.content);
+            if (!referenceChanged && JSON.stringify(content) === JSON.stringify(editor.initial)) return;
             setCheck('draft');
             setNotice(null);
             if (!content.name.trim()) return;
@@ -476,7 +517,7 @@ export function useSharedRouteManagement({
         sharedDraftActions,
         canCreateCourse,
         onOpenSharedCourse,
-        onEditSharedChapter,
+        onEditSharedCourse,
         detailPending,
         detailError,
         retryDetail,
@@ -495,14 +536,10 @@ export function useSharedRouteManagement({
         arrangement,
         workflow,
         setWorkflow,
-        info,
-        setInfo,
         canCreate,
         editor,
         preview,
         setPreview,
-        releasePreview,
-        setReleasePreview,
         operation,
         notice,
         setNotice,
@@ -533,12 +570,10 @@ export function useSharedRouteManagement({
         latestDraft,
         staleEditor,
         savedChanges,
+        referenceChanged,
         publishBlock,
         canPublish,
         nameMissing,
-        draft,
-        selectionId,
-        showRelease,
         selectRoute,
         openCreate,
         switchEditor,

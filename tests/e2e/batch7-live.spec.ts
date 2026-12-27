@@ -18,7 +18,7 @@ sys.path.insert(0, 'tests')
 import seating_postgres as seating
 from postgres_fixture import run_isolated, migrate_auth
 from shared_course_create import password_hasher
-import uvicorn
+import uvicorn, threading
 
 def serve(db):
     db.execute('CREATE SCHEMA admin_auth; CREATE ROLE admin_login')
@@ -36,7 +36,12 @@ def serve(db):
         sock.bind(('127.0.0.1', 0))
         sock.listen(16)
         print('PORT',sock.getsockname()[1],flush=True)
-        uvicorn.Server(uvicorn.Config(app,log_level='error')).run(sockets=[sock])
+        server = uvicorn.Server(uvicorn.Config(app, log_level='error'))
+        def stop():
+            sys.stdin.read()
+            server.should_exit = True
+        threading.Thread(target=stop, daemon=True).start()
+        server.run(sockets=[sock])
     seating.scene(db, serve=listen)
 run_isolated(serve)`;
 }
@@ -480,9 +485,11 @@ test('年度座位真实读写及 Agent 服务状态', async ({ page, browser, b
         expect(errors).toEqual([]);
         await page.screenshot({ path: info.outputPath('agent.png') });
     } finally {
-        child.kill('SIGTERM');
-        await done;
+        // 通过管道通知服务退出，确保一次性测试库的 finally 有机会执行。
+        child.stdin.end();
+        const result = await done;
         proxy.closeAllConnections();
         proxy.close();
+        expect(result).toEqual([0, null]);
     }
 });

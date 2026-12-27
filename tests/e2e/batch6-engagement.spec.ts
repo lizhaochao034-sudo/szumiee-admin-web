@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 
 const serverScript = `import os,socket,sys
 sys.path.insert(0,'tests')
-import uvicorn
+import uvicorn, threading
 from test_notifications_badges import EngagementPostgresTests as Fixture
 from app.auth.dependencies import current_admin
 from app.auth.schemas import Identity
@@ -74,7 +74,12 @@ try:
     f.app.include_router(folders)
     sock=socket.socket();sock.bind(('127.0.0.1',0));sock.listen(128)
     print('BATCH6_PORT='+str(sock.getsockname()[1]),flush=True)
-    uvicorn.Server(uvicorn.Config(f.app,log_level='error')).run(sockets=[sock])
+    server = uvicorn.Server(uvicorn.Config(f.app, log_level='error'))
+    def stop():
+        sys.stdin.read()
+        server.should_exit = True
+    threading.Thread(target=stop, daemon=True).start()
+    server.run(sockets=[sock])
 finally:
     f.doCleanups();Fixture.doClassCleanups()
 `;
@@ -102,8 +107,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
     if (backend?.pid && backend.exitCode === null && backend.signalCode === null) {
         const closed = once(backend, 'close');
-        backend.kill('SIGTERM');
-        await closed;
+        // 通过管道通知服务退出，确保一次性测试库的 finally 有机会执行。
+        backend.stdin!.end();
+        expect(await closed).toEqual([0, null]);
     }
 });
 
@@ -216,21 +222,22 @@ test('真实预览、修改失效、零人阻止、任务发送与历史回读',
     await expect(detail.getByRole('region', { name: '实际收件回执' })).toContainText('成员一（u1） · 未读');
 });
 
-test('真实目录、上传、编辑、引用冲突、替换、下载及归档', async ({ page }, info) => {
-    page.on('dialog', (dialog) => dialog.accept());
+test('真实目录、上传、编辑、版本替换、下载与回收站待接入保护', async ({ page }, info) => {
+    const btn = (name: string) => page.getByRole('button', { name, exact: true });
+    const row = (name: string) => page.getByRole('row').filter({ hasText: name });
     await page.goto('/documents');
-    await page.getByRole('button', { name: '新建文件夹' }).click();
-    await page.getByLabel('目录名称').fill('隔离目录');
-    await page.getByRole('button', { name: '新建目录' }).click();
-    await page.getByRole('button', { name: '维护 隔离目录' }).click();
-    await page.getByLabel('目录名称').fill('资料试验');
-    await page.getByRole('button', { name: '保存目录名称' }).click();
-    await page.getByRole('button', { name: '资料试验', exact: true }).click();
+    await page.getByText('新建文件夹', { exact: true }).click();
+    await page.getByLabel('文件夹名称').fill('隔离目录');
+    await btn('创建').click();
+    await row('隔离目录').getByText('编辑', { exact: true }).click();
+    await page.getByLabel('文件夹名称').fill('资料试验');
+    await btn('保存').click();
+    await row('资料试验').locator('.zl-name').click();
     const upload = { name: 'demo.txt', mimeType: 'text/plain', buffer: Buffer.from('first') };
-    await page.getByRole('button', { name: '上传到目录' }).click();
-    const uploadModal = page.getByRole('dialog', { name: '新建资料' });
+    await page.getByText('上传文件', { exact: true }).click();
+    const uploadModal = page.getByRole('dialog', { name: '上传文件' });
     const fileInput = uploadModal.getByLabel(/本机文件/);
-    const saveUpload = uploadModal.getByRole('button', { name: '保存资料' });
+    const saveUpload = uploadModal.getByRole('button', { name: '确认上传' });
     let uploads = 0;
 
     page.on('request', (request) => {
@@ -240,45 +247,36 @@ test('真实目录、上传、编辑、引用冲突、替换、下载及归档',
     await expect(uploadModal.getByRole('alert')).toHaveText('文件超过 10 MiB，请重新选择。');
     await expect(saveUpload).toBeDisabled();
     await uploadModal.getByRole('button', { name: '取消', exact: true }).click();
+    await btn('放弃修改').click();
     await expect(uploadModal).toBeHidden();
     expect(uploads).toBe(0);
-    await page.getByRole('button', { name: '上传到目录' }).click();
-    await expect(uploadModal.getByLabel('名称', { exact: true })).toHaveValue('');
+    await page.getByText('上传文件', { exact: true }).click();
+    await expect(uploadModal.getByLabel('资料标题')).toHaveValue('');
     await fileInput.setInputFiles(upload);
-    await expect(saveUpload).toBeEnabled();
-    await expect(uploadModal.getByLabel('名称', { exact: true })).toHaveValue('demo.txt');
+    await expect(uploadModal.getByLabel('资料标题')).toHaveValue('demo.txt');
     await uploadModal.getByLabel('资料说明（选填）').fill('上传时保存的说明');
-    await expect(
-        uploadModal.getByRole('combobox', { name: '母菜单', exact: true }).locator('option:checked'),
-    ).toHaveText('资料试验');
-    await expect(uploadModal.getByLabel(/保存位置/)).toBeVisible();
+    await expect(uploadModal.getByText('资料试验', { exact: false })).toBeVisible();
     await uploadModal.screenshot({ path: info.outputPath('figure-3-36-upload.png'), animations: 'disabled' });
-    await uploadModal.getByRole('button', { name: '保存资料' }).click();
-    await page.getByRole('dialog', { name: '资料详情' }).getByRole('button', { name: '编辑资料' }).click();
-    await expect(page.getByRole('textbox', { name: '描述', exact: true })).toHaveValue('上传时保存的说明');
-    await page.getByLabel('文件标题').fill('回读标题');
-    await page.getByRole('textbox', { name: '描述', exact: true }).fill('隔离说明');
-    await page.getByRole('button', { name: '保存文件资料' }).click();
-    await expect(page.getByRole('dialog').getByText('资料信息已保存')).toBeVisible();
-    await page.getByText('高级操作', { exact: true }).click();
-    await page.getByLabel('引用对象 ID').fill('demo-course');
-    await page.getByRole('button', { name: '添加引用' }).click();
-    await expect(page.getByRole('row', { name: /回读标题/ })).toContainText('1 项可见引用');
-    const detail = page.getByRole('dialog', { name: '编辑资料' });
-
-    await expect(detail.getByRole('heading', { name: '资料库引用登记' })).toBeVisible();
-    await expect(detail.getByText('课程 · demo-course')).toBeVisible();
-    await page.getByRole('button', { name: '归档文件' }).click();
-    await expect(detail.getByRole('alert')).toContainText('409');
-    await page.getByRole('button', { name: '解除引用' }).click();
-    await expect(page.getByText('暂无可见引用')).toBeVisible();
-    await expect(page.getByRole('row', { name: /回读标题/ })).toContainText('0 项可见引用');
-    await page.getByLabel('替换内容').setInputFiles({ ...upload, buffer: Buffer.from('second') });
-    await page.getByRole('button', { name: '确认替换' }).click();
-    await expect(page.getByText(/内容 v2/)).toBeVisible();
+    await saveUpload.click();
+    await row('demo.txt').getByText('详情').click();
+    const detail = page.getByRole('dialog', { name: '资料详情' });
+    await detail.getByText('编辑资料', { exact: true }).click();
+    const editor = page.getByRole('dialog', { name: '编辑资料' });
+    await expect(editor.getByLabel('资料说明（选填）')).toHaveValue('上传时保存的说明');
+    await editor.getByLabel('资料标题').fill('回读标题');
+    await editor.getByLabel('资料说明（选填）').fill('隔离说明');
+    await editor.getByText('保存', { exact: true }).click();
+    await expect(detail.getByText('隔离说明')).toBeVisible();
+    await detail.getByText('编辑资料').click();
+    await editor.getByLabel('替换文件').setInputFiles({ ...upload, buffer: Buffer.from('second') });
+    await editor.getByText('确认替换').click();
+    await page.getByRole('button', { name: '确认替换' }).last().click();
+    await expect(page.getByText('文件内容已替换', { exact: true })).toBeVisible();
+    expect(uploads).toBe(2);
+    await editor.getByText('返回详情').click();
     const contentRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith('/content'));
     const downloading = page.waitForEvent('download');
-    await page.getByRole('button', { name: '下载文件' }).click();
+    await detail.getByText('下载文件').click();
     const selectedContent = new URL((await contentRequest).url());
     expect(selectedContent.searchParams.get('content_version')).toBe('2');
     expect(await readFile((await (await downloading).path())!, 'utf8')).toBe('second');
@@ -299,40 +297,24 @@ test('真实目录、上传、编辑、引用冲突、替换、下载及归档',
     });
     expect(swapped.ok(), await swapped.text()).toBe(true);
     const staleDownload = page.waitForEvent('download');
-    await page.getByRole('button', { name: '下载文件' }).click();
+    await detail.getByText('下载文件').click();
     expect(await readFile((await (await staleDownload).path())!, 'utf8')).toBe('second');
-    await page.getByRole('button', { name: '重新读取详情' }).click();
-    await expect(page.getByText(/内容 v3/)).toBeVisible();
+    await detail.getByText('刷新').click();
+    await expect(detail.getByText('V3', { exact: true })).toBeVisible();
     const latestDownload = page.waitForEvent('download');
-    await page.getByRole('button', { name: '下载文件' }).click();
+    await detail.getByText('下载文件').click();
     expect(await readFile((await (await latestDownload).path())!, 'utf8')).toBe('third');
-    await detail.getByRole('button', { name: '返回详情' }).click();
-    await page
-        .getByRole('dialog', { name: '资料详情' })
-        .getByRole('button', { name: '关闭', exact: true })
-        .last()
-        .click();
-    await page.getByRole('button', { name: '母菜单', exact: true }).click();
-    await page.getByLabel('跨目录搜索文件').fill('回读');
-    await page
-        .getByRole('row', { name: /回读标题/ })
-        .getByRole('button', { name: '定位' })
-        .click();
-    await expect(page.getByLabel('跨目录搜索文件')).toHaveValue('');
-    await expect(page.getByRole('navigation', { name: '当前路径' })).toContainText('资料试验');
-    const located = page.getByRole('row', { name: /回读标题/ });
-    await located.getByRole('button', { name: '回读标题', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '资料详情' })).toContainText('回读标题');
-    await page.getByRole('dialog', { name: '资料详情' }).getByRole('button', { name: '编辑资料' }).click();
-    await page.getByText('高级操作', { exact: true }).click();
-    await page.getByRole('button', { name: '归档文件' }).click();
-    await expect(page.getByText('当前目录为空', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '母菜单', exact: true }).click();
-    await page.getByRole('button', { name: '维护 资料试验' }).click();
-    await page.getByRole('button', { name: '归档目录' }).click();
-    await expect(page.getByRole('button', { name: '维护 资料试验' })).toHaveCount(0);
-    // 目录按钮在重载时可能先消失，母菜单计数回显才表示回读完成。
-    await expect(page.getByText('母菜单 0 个', { exact: true })).toBeVisible();
+    await detail.getByText('关闭', { exact: true }).click();
+    await page.getByText('全部资料', { exact: true }).click();
+    const search = page.getByLabel('搜索所有目录的文件');
+    await search.fill('回读');
+    await row('回读标题').getByText('定位').click();
+    await expect(search).toHaveValue('');
+    await expect(page.getByRole('navigation', { name: '资料目录' })).toContainText('资料试验');
+    await row('回读标题').getByText('删除').click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('待接入');
+    await btn('取消').click();
+    expect((await page.request.get(fixtureFile)).status()).toBe(200);
 });
 
 test('预览后收件人变化时显示部分发送并保留历史', async ({ page, request }) => {
@@ -369,76 +351,55 @@ test('预览后收件人变化时显示部分发送并保留历史', async ({ pa
 });
 
 test('图 3-35 目录跨层移动与上传后显示直属文件夹和文件数', async ({ page }, testInfo) => {
-    const button = (name: string) => page.getByRole('button', { name, exact: true });
-    const row = (name: string) => page.getByRole('row').filter({ has: button(name) });
-    const rootTab = (name: string) =>
-        page
-            .getByRole('navigation', { name: '资料目录' })
-            .getByRole('button', { name: '进入母菜单 ' + name, exact: true });
-    const counts = (folders: number, files: number) => `${folders} 个文件夹 · ${files} 份文件`;
-    const summary = (folders: number, files: number) =>
-        page.getByText('当前目录 ' + counts(folders, files), { exact: true });
-    const rowCounts = (name: string, folders: number, files: number) =>
-        row(name).getByRole('cell', { name: counts(folders, files), exact: true });
-    const createFolder = async (name: string) => {
-        await button('新建文件夹').click();
-        await page.getByLabel('目录名称').fill(name);
-        await button('新建目录').click();
+    const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+    const create = async (name: string) => {
+        await page.getByText('新建文件夹', { exact: true }).click();
+        await page.getByLabel('文件夹名称').fill(name);
+        await page.getByText('创建', { exact: true }).click();
         await expect(row(name)).toBeVisible();
     };
-
+    const go = (name: string) => row(name).locator('.zl-name').click();
     await page.goto('/documents');
-    await createFolder('原父目录');
-    await createFolder('新祖目录');
-    await rootTab('新祖目录').click();
-    await createFolder('新父目录');
-    await expect(rowCounts('新父目录', 0, 0)).toBeVisible();
-    await button('维护 新父目录').click();
-    const label = await page.getByText(/^目录 ID：/).textContent();
-    const parentId = label!.replace('目录 ID：', '').trim();
-    expect(parentId).not.toBe('');
-    await rootTab('原父目录').click();
-    await createFolder('移动子目录');
-    await expect(summary(1, 0)).toBeVisible();
-    await button('维护 移动子目录').click();
-    await page.getByLabel('目标父目录 ID（留空移至根）').fill(parentId);
-    await button('移动目录').click();
-    await expect(summary(0, 0)).toBeVisible();
-    await expect(page.getByText('当前目录为空', { exact: true })).toBeVisible();
+    await create('原父目录');
+    await create('新祖目录');
+    await go('新祖目录');
+    await create('新父目录');
+    await expect(row('新父目录')).toContainText('空文件夹');
+    await page.getByText('全部资料', { exact: true }).click();
+    await go('原父目录');
+    await create('移动子目录');
+    await row('移动子目录').getByText('编辑', { exact: true }).click();
+    await page.locator('.zl-dialog .ant-select').click();
+    await page
+        .locator('.ant-select-tree-treenode')
+        .filter({ hasText: '新祖目录' })
+        .locator('.ant-select-tree-switcher')
+        .click();
+    await page.locator('.zl-tree-label').filter({ hasText: '新父目录' }).click();
+    await page.getByText('保存', { exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.reload();
-    await rootTab('原父目录').click();
-    await expect(summary(0, 0)).toBeVisible();
-    await expect(row('移动子目录')).toHaveCount(0);
-    await expect(page.getByText('当前目录为空', { exact: true })).toBeVisible();
-    await rootTab('新祖目录').click();
-    await expect(rowCounts('新父目录', 1, 0)).toBeVisible();
-    await row('新父目录').getByRole('button', { name: '新父目录', exact: true }).click();
+    await go('原父目录');
+    await expect(page.getByText('当前文件夹为空')).toBeVisible();
+    await page.getByText('全部资料', { exact: true }).click();
+    await go('新祖目录');
+    await expect(row('新父目录')).toContainText('1 个文件夹');
+    await go('新父目录');
     await expect(row('移动子目录')).toBeVisible();
-    await expect(summary(1, 0)).toBeVisible();
-
-    const uploadModal = page.getByRole('dialog', { name: '新建资料' });
-
-    await button('上传到目录').click();
+    const uploadModal = page.getByRole('dialog', { name: '上传文件' });
+    await page.getByText('上传文件', { exact: true }).click();
     await uploadModal.getByLabel(/本机文件/).setInputFiles({
         name: '目录计数示例.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from('figure 3-35'),
     });
-    await uploadModal.getByRole('button', { name: '保存资料' }).click();
+    await uploadModal.getByText('确认上传').click();
     await expect(uploadModal).toBeHidden();
-    const uploaded = page.getByRole('dialog', { name: '资料详情' });
-    await expect(uploaded).toContainText('目录计数示例.txt');
-    await uploaded.getByRole('button', { name: '关闭', exact: true }).last().click();
-    await expect(summary(1, 1)).toBeVisible();
-
-    await rootTab('新祖目录').click();
-    await expect(summary(1, 0)).toBeVisible();
-    await expect(rootTab('新祖目录').getByTitle('目录及子目录文件数')).toHaveText('1');
-    await expect(rootTab('原父目录').getByTitle('目录及子目录文件数')).toHaveText('0');
-    await expect(rowCounts('新父目录', 1, 1)).toBeVisible();
-    await row('新父目录').getByRole('button', { name: '新父目录', exact: true }).click();
-    await expect(summary(1, 1)).toBeVisible();
-    await expect(rowCounts('移动子目录', 0, 0)).toBeVisible();
+    await expect(row('目录计数示例.txt')).toBeVisible();
+    await page.getByText('新祖目录', { exact: true }).click();
+    await expect(row('新父目录')).toContainText('1 个文件夹 · 1 份文件');
+    await go('新父目录');
+    await expect(row('移动子目录')).toContainText('空文件夹');
     await expect(row('目录计数示例.txt')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('figure-3-35-library.png'), animations: 'disabled' });
 });

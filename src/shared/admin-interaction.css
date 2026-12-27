@@ -1,0 +1,273 @@
+/* 工具栏、折叠标题与轻量引用共用后台视觉变量。 */
+.admin-ref-tip {
+    max-height: min(300px, 45vh);
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.admin-reference {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    gap: 6px;
+    cursor: pointer;
+    color: #67528f;
+    font: inherit;
+    border: 0;
+    background: none;
+    padding: 0;
+}
+.admin-references {
+    overflow-wrap: anywhere;
+    line-height: 1.65;
+}
+.admin-reference[aria-expanded='true'] span:first-child {
+    white-space: normal;
+}
+.admin-reference-count {
+    color: var(--admin-button-hover);
+    flex: none;
+}
+.admin-one-reference {
+    display: block;
+    max-width: 100%;
+}
+.admin-one-reference,
+.admin-reference span:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.admin-rule {
+    display: flex;
+    gap: 22px;
+    flex-wrap: wrap;
+}
+.admin-rule > div {
+    display: grid;
+    flex: 1 1 130px;
+    position: relative;
+    text-align: center;
+    background: #f8f6fb;
+    border-radius: 10px;
+    padding: 14px;
+}
+.admin-rule strong {
+    font-size: 22px;
+    color: #68498f;
+    font-variant-numeric: tabular-nums;
+}
+.admin-rule > div + div:before {
+    position: absolute;
+    left: -15px;
+    top: 40%;
+    content: '+';
+}
+.admin-row-tools,
+.admin-fold-head,
+.admin-save-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.admin-row-tools {
+    justify-content: flex-end;
+}
+.admin-fold-head,
+.admin-save-bar {
+    justify-content: space-between;
+}
+.admin-fold-head button,
+.admin-row-tools button {
+    height: 34px;
+}
+.admin-fold-item {
+    min-width: 0;
+    border: 1px solid #e8e2f2;
+    border-radius: 10px;
+    margin: 8px 0;
+    background: white;
+}
+.admin-fold-item summary {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    padding: 12px 14px;
+    color: #453758;
+    background: #faf9fc;
+    border-radius: 10px;
+}
+.admin-edit-scroll {
+    min-width: 0;
+    overflow-x: auto;
+    padding: 4px;
+}
+.admin-edit-table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 740px;
+    table-layout: fixed;
+}
+.admin-edit-table tr {
+    border-bottom: 1px solid #eee8f4;
+}
+.admin-edit-table th {
+    height: 42px;
+    text-align: center;
+    background: #f8f6fb;
+    color: #594b71;
+}
+.admin-edit-table td {
+    padding: 8px;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.admin-edit-table th {
+    padding: 0 8px;
+}
+.admin-fold-item .admin-edit-table {
+    min-width: 840px;
+}
+.admin-edit-table .chosen {
+    background: #f5f3fc;
+}
+.admin-fold-item .admin-row-tools {
+    padding: 10px 12px 6px;
+}
+.admin-fold-item[open] summary {
+    color: #634391;
+    background: #f5f2fa;
+    border-radius: 10px 10px 0 0;
+}
+.admin-fold-item summary {
+    font-weight: 600;
+}
+.admin-edit-table .ant-input-number {
+    width: 100%;
+}
+.admin-edit-table [role='alert'] {
+    color: var(--admin-danger);
+    font-size: 12px;
+}
+.admin-edit-table :is(input, textarea),
+[data-focus-field] {
+    scroll-margin: 80px 8px;
+}
+.admin-reorder {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.admin-grip {
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    color: #674495;
+    font-size: 20px;
+}
+.admin-grip:active {
+    cursor: grabbing;
+}
+[data-drop='before'] {
+    box-shadow: 0 -3px #7952b3;
+}
+[data-drop='after'] {
+    box-shadow: 0 3px #7952b3;
+}
+[data-dragging='true'] {
+    background: #f4effb;
+}
+.admin-save-bar {
+    padding: 10px 0;
+    gap: 12px;
+}
+
+/* 使用原有选项卡的键盘和暂存策略，资料类型按工具栏分段展示。 */
+.admin-resource-tabs.ant-tabs {
+    > .ant-tabs-nav {
+        margin-bottom: 16px;
+        &::before,
+        .ant-tabs-ink-bar {
+            display: none;
+        }
+    }
+    .ant-tabs-nav-list {
+        padding: 3px;
+        background: #fff;
+        border: 1px solid #e4dff5;
+        border-radius: 11px;
+        gap: 3px;
+    }
+    .ant-tabs-tab {
+        height: 34px;
+        padding: 0 15px;
+        margin: 0;
+        border-radius: 8px;
+        color: var(--admin-neutral-text);
+        & + .ant-tabs-tab {
+            margin: 0;
+        }
+        &.ant-tabs-tab-active {
+            background: var(--admin-action-gradient);
+            .ant-tabs-tab-btn {
+                color: white;
+                text-shadow: none;
+                font-weight: 600;
+            }
+        }
+        &:hover:not(.ant-tabs-tab-active, .ant-tabs-tab-disabled) {
+            background: #f4f2fb;
+            color: var(--admin-button-hover);
+        }
+    }
+}
+.admin-resource-footer,
+.admin-resource-footer > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.admin-resource-footer {
+    justify-content: space-between;
+    > span {
+        color: #596781;
+        font-size: 13px;
+    }
+    > div {
+        margin-left: auto;
+        .ant-btn + .ant-btn {
+            margin-inline-start: 0;
+        }
+    }
+}
+
+.admin-fold-head > h3 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
+}
+.admin-fold-head > h3 > small,
+.admin-fold-item summary > small {
+    margin-left: 8px;
+    color: #66728e;
+    font-size: 13px;
+    font-weight: 400;
+}
+.admin-fold-head > button {
+    color: #68748e;
+}
+
+.admin-status-tag {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 13px;
+    line-height: 19px;
+    color: #756e84;
+    background: #f2eff6;
+    white-space: nowrap;
+}
+.admin-status-tag[data-enabled='true'] {
+    color: #087c6d;
+    background: #e5f5f1;
+}

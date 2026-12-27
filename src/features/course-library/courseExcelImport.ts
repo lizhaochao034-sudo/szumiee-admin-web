@@ -1,7 +1,7 @@
 // 校验单课导入业务规则并生成当前草稿的章节替换内容。
 
 import { sharedCourseLimits } from '../learning-data/sharedCourseRepository';
-import type { DraftChapter } from './CourseDraftChapters';
+import { blankChapter, newTask, type DraftChapter } from './courseDraftRows';
 import type { WorkbookChapter } from './courseWorkbook';
 
 // @param rows 工作簿提取的原始行。
@@ -36,28 +36,26 @@ export function preflightCourseExcel(rows: WorkbookChapter[]) {
 // @param current 当前编辑态的章节，数组顺序为目标序号。
 // @param rows 已预检的有序章节行。
 // @returns 替换后的章节草稿。新增记录在保存时由后端分配 ID。
-export function replaceCourseChapters(current: DraftChapter[], rows: WorkbookChapter[]): DraftChapter[] {
-    return rows.map((row, index) => {
-        const previous = current[index];
 
+export type CourseImportMode = 'append' | 'replace';
+// 位置和名称同时一致才复用原记录。按行号替换会误把旧资料和进度挂到另一章。
+export function importCourseChapters(current: DraftChapter[], rows: WorkbookChapter[], mode: CourseImportMode) {
+    const retained = mode === 'append' ? current : [];
+    const added = rows.map((row, i) => {
+        const existing = mode === 'replace' && current[i]?.name === row.chapterName ? current[i] : undefined;
         return {
-            ...previous,
-            key: previous?.['key'] ?? crypto.randomUUID(),
-            name: row['chapterName'],
-            no: row['chapterNo'],
-            tasks: row['tasks'].map((name, taskIndex) => {
-                const task = previous?.['tasks'][taskIndex];
-
-                return {
-                    ...task,
-                    name,
-                    no: String(taskIndex + 1),
-                    description: task?.['description'] ?? null,
-                    estimated_minutes: task?.['name'] === name ? task['estimated_minutes'] : 0,
-                    counts_toward_progress: task?.['counts_toward_progress'] ?? true,
-                    requirement: task ? task['requirement'] : 'required',
-                };
-            }),
+            ...(existing ?? blankChapter()),
+            name: row.chapterName,
+            no: String(retained.length + i + 1),
+            tasks: row.tasks.map((name, j) =>
+                existing?.tasks[j]?.name === name ? existing.tasks[j] : newTask(name, String(j + 1)),
+            ),
         };
     });
+    return [...retained, ...added];
+}
+
+// 仅替换章节和任务，沿用表单中其余课程信息。
+export function replaceCourseChapters(current: DraftChapter[], rows: WorkbookChapter[]) {
+    return importCourseChapters(current, rows, 'replace');
 }

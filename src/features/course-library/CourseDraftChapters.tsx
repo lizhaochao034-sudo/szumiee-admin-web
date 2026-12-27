@@ -1,223 +1,161 @@
-import { Button, Checkbox, Input, Modal, Space } from 'antd';
-import { useState } from 'react';
-import { sharedCourseLimits, type SharedCourseDetail } from '../learning-data/sharedCourseRepository';
-import ChapterReferenceLinks from './ChapterReferenceLinks';
-import styles from './CourseDraftEditor.module.css';
+import { PlusOutlined, RightOutlined, OrderedListOutlined } from '@ant-design/icons';
+import { Button, Empty, Input } from 'antd';
+import { useId, useRef, useState } from 'react';
+import { AdminModal } from '../../shared/AdminModal';
+import { useAdminConfirm } from '../../shared/useAdminConfirm';
+import { useLocalDraft } from '../../shared/AdminDraftScope';
+import { sharedCourseLimits } from '../learning-data/sharedCourseRepository';
+import { blankChapter, type DraftChapter } from './courseDraftRows';
+import ManageChapters from './ManageChapters';
 
-type Chapter = SharedCourseDetail['chapters'][number];
-type Task = Chapter['tasks'][number];
-type DraftTask = Omit<Task, 'task_id' | 'revision'> & { task_id?: string; revision?: string };
-export type DraftChapter = Omit<Chapter, 'chapter_id' | 'tasks'> & {
-    chapter_id?: string;
-    key: string;
-    tasks: DraftTask[];
+export type { DraftChapter } from './courseDraftRows';
+function AddChapter({ apply, close }: { apply: (ch: DraftChapter) => void; close: () => void }) {
+    const errorId = useId();
+    const [chapter, set] = useState(blankChapter);
+    const input = useRef<import('antd').InputRef>(null);
+    const dirty = !!(chapter.name || chapter.description);
+    const [failed, setFailed] = useState(false);
+    const ask = useAdminConfirm();
+    useLocalDraft(dirty);
+    const invalid = failed && !chapter.name.trim();
+    return (
+        <AdminModal
+            open
+            destroyOnHidden
+            title="新增章节"
+            width={520}
+            cancelText="取消"
+            okText="确定"
+            onCancel={async () => {
+                if (!dirty || (await ask('放弃本次修改？'))) close();
+            }}
+            onOk={() => {
+                if (!chapter.name.trim()) {
+                    setFailed(true);
+                    input.current?.focus();
+                    return;
+                }
+                apply({ ...chapter, name: chapter.name.trim() });
+            }}
+        >
+            <div className="ce-fields ce-new-chapter">
+                <label>
+                    <span className="admin-required">章节名称</span>
+                    <Input
+                        required
+                        ref={input}
+                        aria-label="章节名称"
+                        maxLength={120}
+                        aria-invalid={invalid}
+                        aria-describedby={invalid ? errorId : undefined}
+                        value={chapter.name}
+                        onChange={(e) => set({ ...chapter, name: e.target.value })}
+                    />
+                    {invalid && (
+                        <span id={errorId} role="alert">
+                            请填写章节名称
+                        </span>
+                    )}
+                </label>
+                <label>
+                    章节说明
+                    <Input.TextArea
+                        aria-label="章节说明"
+                        rows={4}
+                        maxLength={2000}
+                        value={chapter.description ?? ''}
+                        onChange={(e) => set({ ...chapter, description: e.target.value })}
+                    />
+                </label>
+            </div>
+        </AdminModal>
+    );
+}
+type Props = {
+    chapters: DraftChapter[];
+    change?: (chapters: DraftChapter[]) => void;
+    disabled: boolean;
+    open: (key: string, target?: HTMLElement) => void;
+    addShortcut?: boolean;
 };
 
-export default function CourseDraftChapters({
-    chapters,
-    onChange,
-    disabled,
-    focusChapterId,
-    standalone = false,
-}: {
-    chapters: DraftChapter[];
-    onChange: (chapters: DraftChapter[]) => void;
-    disabled: boolean;
-    focusChapterId?: string;
-    standalone?: boolean;
-}) {
-    const [selected, setSelected] = useState<string[]>([]);
-    const [confirm, setConfirm] = useState(false);
-    const checked = chapters.filter((chapter) => selected.includes(chapter.key));
-
-    function move(index: number, step: number) {
-        const next = [...chapters];
-        [next[index], next[index + step]] = [next[index + step], next[index]];
-        onChange(next);
-    }
-
+// 管理章节列表与新增入口，进入章节时保留父页位置。
+export default function CourseDraftChapters({ chapters, change, disabled, open, addShortcut }: Props) {
+    const [modal, setModal] = useState<'manage' | 'new'>();
+    const close = () => setModal(undefined);
+    const add = change && (
+        <Button
+            icon={<PlusOutlined aria-hidden />}
+            disabled={disabled || chapters.length >= sharedCourseLimits.chapters}
+            onClick={() => setModal('new')}
+        >
+            新增章节
+        </Button>
+    );
     return (
-        <section className={styles.chapters} aria-label="章节编辑">
-            <header className={styles.actions}>
-                <h3>{standalone ? '课程章节' : '章节目录'}</h3>
-                {standalone && (
-                    <Button
-                        disabled={disabled || chapters.length >= sharedCourseLimits.chapters}
-                        onClick={() =>
-                            onChange([...chapters, { key: crypto.randomUUID(), name: '', no: '', tasks: [] }])
-                        }
-                    >
-                        ＋ 新增章节
-                    </Button>
-                )}
-                {!standalone && (
-                    <Space wrap>
-                        <Checkbox
-                            checked={checked.length > 0 && checked.length === chapters.length}
-                            indeterminate={checked.length > 0 && checked.length < chapters.length}
-                            disabled={disabled || chapters.length === 0}
-                            onChange={(event) =>
-                                setSelected(event.target.checked ? chapters.map(({ key }) => key) : [])
-                            }
-                        >
-                            全选章节
-                        </Checkbox>
-                        <Button
-                            disabled={disabled || chapters.length >= sharedCourseLimits.chapters}
-                            onClick={() =>
-                                onChange([...chapters, { key: crypto.randomUUID(), name: '', no: '', tasks: [] }])
-                            }
-                        >
-                            新增章节
-                        </Button>
-                        <Button
-                            data-admin-remove
-                            danger
-                            disabled={disabled || !checked.length}
-                            onClick={() => setConfirm(true)}
-                        >
-                            移除所选章节
-                        </Button>
-                    </Space>
-                )}
-            </header>
-            {standalone && (
-                <div className={styles['selectionBar']}>
-                    <Space wrap>
-                        <Checkbox
-                            checked={checked.length > 0 && checked.length === chapters.length}
-                            indeterminate={checked.length > 0 && checked.length < chapters.length}
-                            disabled={disabled || !chapters.length}
-                            onChange={(event) =>
-                                setSelected(event.target.checked ? chapters.map(({ key }) => key) : [])
-                            }
-                        >
-                            全选
-                        </Checkbox>
-                        <span>已选 {checked.length} 章</span>
-                    </Space>
-                    <Space wrap>
-                        <Button disabled={disabled || !checked.length} onClick={() => setSelected([])}>
-                            取消选择
-                        </Button>
-                        <Button
-                            data-admin-remove
-                            danger
-                            disabled={disabled || !checked.length}
-                            onClick={() => setConfirm(true)}
-                        >
-                            批量删除
-                        </Button>
-                    </Space>
-                </div>
-            )}
-            {!standalone && !chapters.length && <p>暂无章节</p>}
-            {chapters.map((chapter, index) => (
-                <div key={chapter.key} className={styles.chapter}>
-                    <Checkbox
-                        aria-label={'选择第 ' + (index + 1) + ' 章'}
-                        checked={selected.includes(chapter.key)}
-                        disabled={disabled}
-                        onChange={(event) =>
-                            setSelected((current) =>
-                                event.target.checked
-                                    ? [...current, chapter.key]
-                                    : current.filter((key) => key !== chapter.key),
-                            )
-                        }
-                    />
-                    <Input
-                        aria-label={'第 ' + (index + 1) + ' 章名称'}
-                        value={chapter.name}
-                        autoFocus={Boolean(focusChapterId && focusChapterId === chapter.chapter_id)}
-                        disabled={disabled}
-                        maxLength={sharedCourseLimits.name}
-                        placeholder="章节名称"
-                        onChange={(event) =>
-                            onChange(
-                                chapters.map((item) =>
-                                    item.key === chapter.key ? { ...item, name: event.target.value } : item,
-                                ),
-                            )
-                        }
-                    />
-                    <span>{chapter.tasks.length} 项任务</span>
-                    <Button
-                        disabled={disabled || index === 0}
-                        onClick={() => move(index, -1)}
-                        aria-label={'上移第 ' + (index + 1) + ' 章'}
-                    >
-                        上移
-                    </Button>
-                    <Button
-                        disabled={disabled || index === chapters.length - 1}
-                        onClick={() => move(index, 1)}
-                        aria-label={'下移第 ' + (index + 1) + ' 章'}
-                    >
-                        下移
-                    </Button>
-                    <label style={{ gridColumn: '2 / -1' }}>
-                        本章要点
-                        <Input.TextArea
-                            aria-label={'第 ' + (index + 1) + ' 章要点'}
-                            value={chapter.description ?? ''}
-                            disabled={disabled}
-                            maxLength={sharedCourseLimits.description}
-                            autoSize={{ minRows: 2, maxRows: 5 }}
-                            onChange={(event) =>
-                                onChange(
-                                    chapters.map((item) =>
-                                        item.key === chapter.key ? { ...item, description: event.target.value } : item,
-                                    ),
-                                )
-                            }
-                        />
-                    </label>
-                    <div style={{ gridColumn: '2 / -1' }}>
-                        <ChapterReferenceLinks
-                            links={chapter['reference_links']}
-                            materials={chapter['library_materials']}
-                            onChangeMaterials={
-                                disabled
-                                    ? undefined
-                                    : (library_materials) =>
-                                          onChange(
-                                              chapters.map((item) =>
-                                                  item['key'] === chapter['key']
-                                                      ? { ...item, library_materials }
-                                                      : item,
-                                              ),
-                                          )
-                            }
-                            onChange={
-                                disabled
-                                    ? undefined
-                                    : (reference_links) =>
-                                          onChange(
-                                              chapters.map((item) =>
-                                                  item['key'] === chapter['key'] ? { ...item, reference_links } : item,
-                                              ),
-                                          )
-                            }
-                        />
+        <>
+            {addShortcut ? (
+                <section className="ce-empty">
+                    <strong>暂无课程章节</strong>
+                    {change && <span>添加章节后即可录入任务</span>}
+                    {add}
+                </section>
+            ) : (
+                <section>
+                    <div className="ce-row ce-chapter-head">
+                        <h3>课程章节</h3>
+                        {change && (
+                            <div className="ce-tools">
+                                {add}
+                                <Button
+                                    icon={<OrderedListOutlined aria-hidden />}
+                                    disabled={disabled}
+                                    onClick={() => setModal('manage')}
+                                >
+                                    管理章节
+                                </Button>
+                            </div>
+                        )}
                     </div>
-                </div>
-            ))}
-            <Modal
-                open={confirm}
-                title="移除章节"
-                okText="移除章节"
-                cancelText="取消"
-                okButtonProps={{ className: 'admin-remove-solid', danger: true }}
-                onCancel={() => setConfirm(false)}
-                onOk={() => {
-                    onChange(chapters.filter((item) => !selected.includes(item.key)));
-                    setSelected([]);
-                    setConfirm(false);
-                }}
-            >
-                <p>草稿将移除所选 {checked.length} 章及其任务，保存时会校验学习记录和其他引用。</p>
-            </Modal>
-        </section>
+                    <div className="ce-chapters">
+                        {chapters.map((ch, i) => (
+                            <button
+                                key={ch.key}
+                                type="button"
+                                data-open-chapter={ch.key}
+                                disabled={disabled}
+                                onClick={(e) => open(ch.key, e.currentTarget)}
+                            >
+                                <span>{i + 1}</span>
+                                <strong>{ch.name || '未命名章节'}</strong>
+                                <small>{ch.tasks.length} 项任务</small>
+                                <RightOutlined aria-hidden />
+                            </button>
+                        ))}
+                        {!chapters.length && <Empty description="暂无章节" />}
+                    </div>
+                </section>
+            )}
+            {modal === 'new' && change && (
+                <AddChapter
+                    close={close}
+                    apply={(ch) => {
+                        close();
+                        change([...chapters, ch]);
+                        open(ch.key);
+                    }}
+                />
+            )}
+            {modal === 'manage' && change && (
+                <ManageChapters
+                    initial={chapters}
+                    close={close}
+                    apply={(rows) => {
+                        change(rows);
+                        close();
+                    }}
+                />
+            )}
+        </>
     );
 }

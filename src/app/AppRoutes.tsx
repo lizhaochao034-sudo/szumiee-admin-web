@@ -1,6 +1,8 @@
 // 注册后台登录、会话保护和业务页面路由。
 
+import '../shared/admin-tokens.css';
 import '../shared/admin-action-colors.css';
+import '../shared/admin-fields.css';
 import '../shared/admin-back.css';
 import '../shared/admin-dialogs.css';
 import '../shared/admin-layout.css';
@@ -13,6 +15,7 @@ import DashboardPage from '../admin-pages/dashboard/DashboardPage';
 import { AdminNotFound } from '../admin-pages/AdminPageHeading';
 import {
     dashboardPath,
+    codesPath,
     demoLearningPath,
     learningPath,
     learningProgressPath,
@@ -111,6 +114,13 @@ export const router = createBrowserRouter(
                         lazy={async () => {
                             const { SeatingPage: Component } = await import('../features/seating/SeatingPage');
 
+                            return { Component };
+                        }}
+                    />
+                    <Route
+                        path={codesPath}
+                        lazy={async () => {
+                            const { default: Component } = await import('../features/account-codes/CodePage');
                             return { Component };
                         }}
                     />

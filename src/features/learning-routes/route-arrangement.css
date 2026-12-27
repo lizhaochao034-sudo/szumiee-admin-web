@@ -1,220 +1,126 @@
-/**
- * @fileoverview 路线编排组件（RouteArrangement）的课程行、编排控件与调整弹窗样式。
- *
- * 课程行右侧的操作菜单绝对定位在行内，选择与编辑共用的按钮预留内边距，避免长标题被遮挡；
- * 编排控件默认横向排列，列宽不足时折行，「应用调整」按钮用强调色的浅底强调可操作状态。
- * 本文件不设断点，列数切换由 route-management.css 的容器查询统一控制。
- */
-
-.lr-course-row {
-    position: relative;
-    min-width: 0;
-}
-
-.lr-course-row:has(.lr-course-row-link, .lr-course-row-inline-menu) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 4px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-}
-
-.lr-course-row .lr-course-row-link.ant-btn {
-    color: var(--lr-accent);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-}
-
-/* 选中行内课程名保持强调色，去掉下划线让高亮本身承担选中提示。 */
-.lr-course-row.lr-course-row-current .lr-course-row-link.ant-btn {
-    text-decoration: none;
-}
-
-.lr-course-row .lr-course-row-inline-menu.ant-btn {
-    width: auto;
-    min-height: 0;
-    margin-inline-end: 4px;
-    padding: 4px;
-    font-size: 12px;
-}
-
-/* 选择与编辑共用同一个按钮，右侧留出行菜单的宽度。 */
-.lr-course-row .lr-course-row-select-edit.ant-btn {
-    padding-inline-end: 42px;
-}
-
-/* 行菜单固定在行尾，纵向按 inset-block 自适应行高。 */
-.lr-course-row .lr-course-row-menu.ant-btn {
-    position: absolute;
-    inset-block: 9px;
-    inset-inline-end: 6px;
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: auto;
-    min-height: 0;
-    padding: 0;
-}
-
-/* 当前课程行与阶段列表的选中态同色，只读预览也要能看出正在看哪门课。 */
-.lr-course-row.lr-course-row-current {
-    background: #f0ebf8;
-    border-color: #d5c6e7;
-    box-shadow: inset 3px 0 #8063aa;
-}
-
-/* 双类名提高优先级，把通用网格的多列布局强制改为单列。 */
-.lr-course-arrangement.lr-course-arrangement {
-    grid-template-columns: minmax(0, 1fr);
-}
-
-/* 编排控件换行排列，底部对齐，方便与输入框对齐。 */
-.lr-arrangement-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 10px 12px;
-}
-
-/* 侧栏收窄时允许控件折行，顺序框仍保持紧凑。 */
-.lr-arrangement-controls .lr-select-field {
-    flex: 1 1 min(130px, 100%);
-}
-
-.lr-arrangement-order.ant-input {
-    max-width: 76px;
-}
-
-/* 只有存在可应用的调整时才用强调底色，禁用态保持默认外观。 */
-.lr-arrangement-apply.ant-btn:not(:disabled) {
-    color: var(--lr-accent);
-    background: #f0ebf8;
-    border-color: #d5c6e7;
-}
-
-.lr-choices .lr-course-row:has(.lr-course-row-inline-menu) .lr-course-row-select-edit.ant-btn {
-    min-width: 0;
-    padding: 9px 10px;
-    background: transparent;
-    border: 0;
-    box-shadow: none;
-}
-.lr-choices .lr-course-row:has(.lr-course-row-inline-menu):hover:not(.lr-course-row-current) {
-    background: #f7f4fb;
-}
-.lr-choices .lr-course-row .lr-course-row-inline-menu.ant-btn {
-    display: grid;
-    place-items: center;
-    width: 25px;
-    height: 46px;
-    min-height: 0;
-    margin-right: 6px;
-    padding: 0;
-    border: 1px solid #e6dff0;
-    border-radius: 8px;
-    color: #76579e;
-    background: white;
-}
+/* 安排区只使用所在阶段、顺序和前置三个字段。窄屏只让选课表在局部滚动。 */
 .lr-route-create {
-    width: 100%;
-    max-width: 1640px;
-    margin-inline: auto;
-    display: grid;
-    gap: 14px;
     min-width: 0;
+}
+.lr-detail {
+    container-type: inline-size;
+}
+.lr-course-detail .lr-course-arrangement {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
+    padding: 10px 14px 14px;
+    background: #fbfafe;
 }
-.lr-pick .ant-modal-mask {
-    backdrop-filter: blur(4px);
-    background: rgba(38, 27, 55, 0.32);
+.lr-arrangement-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 82px minmax(0, 1.56fr) auto;
+    gap: 12px;
+    align-items: end;
 }
-.lr-pick .ant-modal-container,
-.lr-pick .ant-modal-content {
-    padding: 0;
-    overflow: hidden;
-    border-radius: 18px;
-}
-.lr-pick .ant-modal-header,
-.lr-pick .ant-modal-footer {
-    padding: 18px 26px;
-    margin: 0;
-    border-bottom: 1px solid #e9e3f2;
-}
-.lr-pick .ant-modal-footer {
-    border: 0;
-    border-top: 1px solid #e9e3f2;
-    background: #fcfbfe;
-}
-.lr-pick .ant-modal-body {
-    padding: 22px 26px;
+.lr-arrangement-controls .lr-select-field {
+    display: grid;
+    gap: 5px;
     color: #324058;
-    max-height: calc(100dvh - 170px);
-    overflow: auto;
+    font-size: 14px;
+    min-width: 0;
+}
+.lr-arrangement-controls .ant-select {
+    width: 100%;
+}
+.lr-arrangement-controls .lr-arrangement-apply {
+    height: 44px;
+    min-width: 60px;
+}
+@container (max-width:504px) {
+    .lr-arrangement-controls {
+        grid-template-columns: minmax(0, 1fr) 86px;
+    }
 }
 .lr-pick-head,
-.lr-pick-row {
+.lr-pick-summary {
     display: flex;
     align-items: center;
-    gap: 12px;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
 }
-.lr-pick-head .ant-btn {
-    background: #f0ebf8;
-    color: #6842a1;
-    border: 0;
+.lr-pick-head {
+    margin-bottom: 16px;
 }
-.lr-pick p,
-.lr-pick-row small {
-    color: #65718c;
-    display: block;
-    margin: 12px 0;
+.lr-pick .admin-search {
+    width: min(100%, 270px);
+}
+.lr-pick-summary {
+    padding: 10px 12px;
+    background: #f8f7fb;
+    margin-top: 12px;
+    color: #68498f;
 }
 .lr-pick-list {
-    max-height: 50vh;
     margin-top: 16px;
-    overflow-y: auto;
+    max-height: min(399px, max(100px, 100dvh - 300px));
+    overflow: auto;
+    overscroll-behavior: contain;
 }
-.lr-pick-row {
-    padding: 14px 16px;
-    border-bottom: 1px solid #eae5f2;
+.lr-pick-list table {
+    width: 100%;
+    min-width: 560px;
+    border-spacing: 0;
+    table-layout: fixed;
 }
-.lr-pick-row small {
-    margin: 3px 0 0;
-    font-size: 13px;
-}
-.lr-pick-row .ant-checkbox-wrapper {
-    align-items: center;
-    flex: 1;
-    min-width: 0;
+.lr-pick-list :is(th, td) {
+    padding: 10px 8px;
+    text-align: center;
+    border-bottom: 1px solid #eee8f5;
     overflow-wrap: anywhere;
 }
-.lr-pick-row .ant-checkbox-wrapper strong {
-    color: #324058;
+.lr-pick-list th {
+    background: #f8f7fb;
+    color: #645e78;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 1;
 }
-.lr-pick-row .ant-select {
-    min-width: 72px;
+.lr-pick-list :is(th, td):first-child {
+    text-align: left;
+    padding-left: 12px;
 }
-.lr-pick-row > span {
-    padding: 3px 8px;
-    border-radius: 5px;
+.lr-pick-list :is(th, td):not(:first-child) {
+    width: 64px;
+}
+.lr-pick-list :is(th, td):last-child {
+    width: 104px;
+}
+.lr-pick-list th {
+    height: 46px;
+}
+.lr-pick-list td {
+    height: 51px;
+}
+.lr-pick-list .ant-checkbox-wrapper > span:last-child {
+    color: #303951;
+    font-weight: 600;
+}
+.lr-pick-list th:first-child {
+    padding-left: 36px;
+}
+.lr-pick-list tr:has(.ant-checkbox-checked) {
+    background: #f6f2fc;
+}
+.lr-pick-list td {
+    color: #605e7d;
+}
+.lr-pick-list [data-in-route] {
+    display: inline-block;
+    white-space: nowrap;
     font-size: 13px;
-    background: #f0ebf8;
-    color: #6842a1;
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: #2f7258;
+    background: #edf8f2;
 }
-.lr-pick-row > span.lr-reuse {
-    background: #e8f7ee;
-    color: #25744c;
-}
-.lr-pick .ant-modal-footer .ant-btn-primary:not(:disabled) {
-    background: var(--admin-action-gradient);
-}
-
-.lr-route-create :has(> h3) > .ant-btn:not(:disabled) {
-    background: #f0ebf8;
-    color: #6842a1;
-    border-color: transparent;
-}
-.lr-route-create header .ant-btn-primary:not(:disabled) {
-    background: linear-gradient(110deg, #3e59ae, #744b95);
+.lr-pick-list [data-in-route='true'] {
+    background: #f2eff8;
+    color: #736388;
 }

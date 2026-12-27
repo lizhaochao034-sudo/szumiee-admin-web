@@ -238,7 +238,6 @@ table.roster-table :is(th, td) {
         .roster-table a:not(.ant-btn),
         .ant-modal .ant-btn-link,
         .learning-routes .ant-btn-link,
-        .lr-course-detail-link.ant-btn,
         .lr-course-row .lr-course-row-link.ant-btn,
         .cert-badge-ledger-detail,
         .cert-batch-reason-toggle,
@@ -255,7 +254,6 @@ table.roster-table :is(th, td) {
         .roster-table a:not(.ant-btn),
         .ant-modal .ant-btn-link,
         .learning-routes .ant-btn-link,
-        .lr-course-detail-link.ant-btn,
         .lr-course-row .lr-course-row-link.ant-btn,
         .cert-badge-ledger-detail,
         .cert-batch-reason-toggle,
@@ -307,7 +305,8 @@ table.roster-table :is(th, td) {
     max-width: 100%;
     border-radius: 8px;
 }
-.roster-panel .roster-search-trigger {
+.roster-panel .roster-search-trigger,
+main[data-v17] .admin-search .roster-search-trigger {
     display: flex;
     background: none;
     color: inherit;

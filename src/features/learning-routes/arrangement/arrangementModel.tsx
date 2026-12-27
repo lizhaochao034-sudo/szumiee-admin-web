@@ -1,6 +1,6 @@
 // 编排参数、阶段与先修关系变换。
 import { type Ref } from 'react';
-import type { CourseRecord, CourseVersion, RouteContent, Stage } from '../../learning-data/types';
+import type { CourseRecord, RouteContent, Stage } from '../../learning-data/types';
 import { type ArrangementTransform } from '../course-arrangement';
 
 /**
@@ -32,15 +32,17 @@ export const keepArrangement: ArrangementTransform = (value) => value;
  * 编排面板的输入契约。
  *
  * content 来自外层草稿；edit 缺省即只读，readOnly 会进一步关闭新建课程等入口；
- * shared 决定课程引用按目录当前内容还是按固定版本读取。
+ * 打开课程时只传课程 ID，具体内容由课程库读取。
  */
 export type ArrangementProps = {
     content: RouteContent;
+    viewRouteId?: string;
+    hidden?: boolean;
+    onEditSharedCourse?: (courseId: string) => void;
     courses: CourseRecord[];
     edit?: (transform: (content: RouteContent) => RouteContent) => void;
     disabled?: boolean;
     readOnly?: boolean;
-    shared?: boolean;
     loadCourse?: (courseId: string, signal: AbortSignal) => Promise<CourseRecord>;
     ref?: Ref<RouteArrangementHandle>;
     onPendingChange?: (pending: boolean) => void;
@@ -48,9 +50,7 @@ export type ArrangementProps = {
     requestedSelection?: { stageId: string; courseId: string };
     onCreateCourse?: (stageId: string, resume?: (id?: string) => void) => void;
     enableEdit?: () => void;
-    onOpenSharedCourse?: (courseId: string, versionId?: string) => void;
-    onEditSharedChapter?: (target: { courseId: string; chapterId: string }) => void;
-    onEditChapter?: (target: { courseId: string; chapterId: string; version: number }) => void;
+    onOpenSharedCourse?: (courseId: string) => void;
 };
 
 /**
@@ -64,16 +64,6 @@ export type ArrangementProps = {
  */
 export function stageName(stage: Stage) {
     return stage.level;
-}
-
-/**
- * 把课程版本转换为选项。
- *
- * @param version 包含版本号和课程名称的固定版本。
- * @returns 可用于课程版本选择的值与标签。
- */
-export function versionOption(version: CourseVersion) {
-    return { value: version.version, label: 'v' + version.version + ' · ' + version.content.name };
 }
 
 /**

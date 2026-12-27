@@ -5,6 +5,9 @@ body .ant-modal-root {
         backdrop-filter: blur(3px);
     }
     .ant-modal-wrap {
+        inset: var(--admin-modal-top, 0px) auto auto var(--admin-modal-left, 0px);
+        width: var(--admin-modal-width, 100%);
+        height: var(--admin-modal-height, 100dvh);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -15,16 +18,17 @@ body .ant-modal-root {
     .ant-modal-wrap .ant-modal {
         top: 0;
         margin: 0;
-        max-width: calc(100vw - 32px);
+        max-width: calc(100% - 2 * var(--admin-modal-inset));
         padding-bottom: 0;
+        flex-shrink: 1;
         text-align: left;
     }
     .ant-modal .ant-modal-container {
         display: flex;
         flex-direction: column;
-        max-height: calc(100dvh - 32px);
+        max-height: calc(var(--admin-modal-height, 100dvh) - 2 * var(--admin-modal-inset));
         overflow: hidden;
-        border-radius: 16px;
+        border-radius: 14px;
         padding: 0;
         background: white;
         box-shadow: 0 16px 54px #20163b33;
@@ -71,7 +75,7 @@ body .ant-modal-root {
         border-radius: 8px;
     }
     .ant-form-item {
-        margin-bottom: 16px;
+        margin-bottom: 18px;
     }
     .ant-form-item-label > label {
         color: #36415b;
@@ -80,50 +84,6 @@ body .ant-modal-root {
     .ant-form-item-explain-error {
         font-size: 13px;
         line-height: 20px;
-    }
-    :is(
-        .ant-input:not(.ant-input-affix-wrapper *),
-        .ant-input-affix-wrapper,
-        .ant-picker,
-        .ant-select,
-        .ant-input-number
-    ):not(.ant-input-sm, .ant-select-sm) {
-        min-height: 32px;
-    }
-}
-:where(main[data-page-width], .ant-modal-body)
-    :is(
-        input:not([type]),
-        input[type='text'],
-        input[type='password'],
-        input[type='date'],
-        input[type='number'],
-        input[type='url'],
-        input[type='datetime-local'],
-        select,
-        textarea
-    ):not([class*='ant-'], .ant-select *, .ant-picker *, .ant-input-number *, .ant-input-affix-wrapper *) {
-    box-sizing: border-box;
-    max-width: 100%;
-    min-height: 32px;
-    padding: 5px 10px;
-    font: inherit;
-    line-height: 1.5;
-    border: 1px solid #ded6ec;
-    border-radius: 8px;
-    background: white;
-    color: #303951;
-    &:hover:enabled {
-        border-color: #9877bb;
-    }
-    &:focus {
-        outline: 2px solid #e5d9f5;
-        border-color: #70499b;
-    }
-    &:disabled {
-        background: #f6f5f8;
-        color: #817c89;
-        cursor: not-allowed;
     }
 }
 :where(main[data-page-width], .ant-modal-body) input[type='file'] {
@@ -183,4 +143,38 @@ body .ant-message .ant-message-notice-content {
     color: #624294;
     background: #fff;
     font: inherit;
+}
+
+/* Ant Design 的确认面板没有单独的标题和页脚容器。 */
+body:has(main[data-v17]) .ant-modal-root .ant-modal-confirm .ant-modal-body {
+    padding: 22px 24px;
+    .ant-modal-confirm-title + .ant-modal-confirm-content {
+        margin-top: 4px;
+    }
+    .ant-modal-confirm-btns .ant-btn {
+        min-height: 34px;
+    }
+}
+body:has(main[data-v17]) .ant-modal-root .admin-draft-confirm .ant-modal-body {
+    .ant-modal-confirm-title + .ant-modal-confirm-content {
+        margin-top: 0;
+    }
+    .ant-modal-confirm-btns {
+        margin-top: 20px;
+    }
+    .ant-modal-confirm-btns .ant-btn {
+        min-width: 64px;
+    }
+}
+body .ant-modal-root .ant-modal-confirm .ant-modal-body {
+    padding: 20px 24px;
+    overflow-wrap: anywhere;
+}
+body .ant-modal-root .ant-modal-confirm .ant-modal-confirm-btns {
+    position: sticky;
+    bottom: 0;
+    background: #fff;
+}
+body:has(.ant-modal-wrap:not([style*='display: none']), dialog[open]) [data-admin-scroll] {
+    overflow: hidden;
 }

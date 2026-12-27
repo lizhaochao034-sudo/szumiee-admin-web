@@ -11,9 +11,12 @@
  * 所有读取都绑定 AbortController，切换视图或选中项时取消过期响应，避免旧结果覆盖新状态。
  */
 
-import { Alert, Button, Modal, Spin } from 'antd';
+import { AdminModal } from '../../shared/AdminModal';
+import { Alert, Button, Spin } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useBeforeUnload, useBlocker, useSearchParams } from 'react-router';
+import { useLogoutCheck } from '../../shared/adminViewSession';
+import { AdminDraftScope, useDraftScope } from '../../shared/AdminDraftScope';
+import { useBeforeUnload, useBlocker, useSearchParams, useLocation, useNavigate } from 'react-router';
 import { useAdminSession } from '../../features/auth/session';
 import CourseLibrary from '../../features/course-library/CourseLibrary';
 import NewStandaloneCourse from '../../features/course-library/NewStandaloneCourse';
@@ -28,6 +31,7 @@ import {
     sharedRouteDraft,
 } from '../../features/learning-data/sharedLearningSnapshot';
 import {
+    courseCreation,
     sharedLearningRepository,
     type CourseAvailability,
     type LearningCapabilities,
@@ -38,6 +42,9 @@ import SharedRouteManagement from '../../features/learning-routes/SharedRouteMan
 import { loadErrorMessage, useAbortableQuery } from '../../shared/useAbortableQuery';
 import styles from './LearningWorkspace.module.css';
 
+function readReferences(_key: string, signal: AbortSignal) {
+    return loadSharedRouteReferences(signal);
+}
 /**
  * 组织共享路线和课程库两个视图，用 URL 保留选中项，并按会话能力开放写操作。
  *
@@ -50,6 +57,11 @@ export default function SharedLearningWorkspace() {
     const hasBusinessAccess = identity.write_capabilities?.['business_admin'] === true;
     const [params, setParams] = useSearchParams();
     // 只有显式 view=courses 才进入课程库，其余参数组合一律回到路线看板。
+    const members = params.get('view') === 'members';
+    const location = useLocation();
+    const navigate = useNavigate();
+    // 只放行已由子表单确认的特定目标，浏览器后退、前进仍需检查草稿。
+    const confirmedSearch = useRef<string | null>(null);
     const courses = params.get('view') === 'courses';
     const courseId = params.get('course') ?? undefined;
     const sourceRouteId =
@@ -61,12 +73,18 @@ export default function SharedLearningWorkspace() {
         setParams(next, { replace: true });
     }, [params, setParams]);
     const creating = courses && params.get('create') === 'course' && !courseId;
-    const heading = creating ? '新建独立课程' : courses ? '课程库' : '学习路线';
+    const heading = creating
+        ? '新建课程'
+        : courseId
+          ? '课程详情'
+          : courses
+            ? '课程库'
+            : members
+              ? '适用成员'
+              : '学习路线';
     const [revision, setRevision] = useState(0);
     const [catalogAttempt, setCatalogAttempt] = useState(0);
     const [catalog, setCatalog] = useState<{ items?: SharedCourse[]; error?: string }>();
-    const [referencesAttempt, setReferencesAttempt] = useState(0);
-    const [references, setReferences] = useState<{ routes?: RouteRecord[]; error?: string }>();
     // 未保存的路线会阻止离开工作区或切换到课程库。
     const [routeDirty, setRouteDirty] = useState(false);
     // 新建课程与编辑已有课程各有一份脏状态，任一份未保存都要拦截离开。
@@ -83,20 +101,67 @@ export default function SharedLearningWorkspace() {
         setCourseSaving(value);
     }, []);
     const [isEditingSaving, setEditingSaving] = useState(false);
+    const { entries, pending, busy } = useDraftScope();
+    useLogoutCheck(() =>
+        busy() || courseSaving.current || editingSaving.current
+            ? 'busy'
+            : pending() || courseDirty.current || editingDirty.current || routeDirty
+              ? 'dirty'
+              : undefined,
+    );
+    // 路线目录和编排候选仅在路线视图加载。创建课程后递增版本触发刷新。
+    // 由路线进入课程时保留来源三栏、草稿和滚动位置。跨模块导航仍按草稿保护处理。
+    const keepBoard = !courses || Boolean(sourceRouteId && courseId);
+    const routeKey = keepBoard ? String(revision) : undefined;
+    const directory = useAbortableQuery(routeKey, readRouteDirectory);
+    const courseDirectory = useAbortableQuery(routeKey, readRouteCourseDirectory);
+    const wasInCourse = useRef(courses);
+    const reloadCourseDirectory = courseDirectory.retry;
+    useEffect(() => {
+        if (wasInCourse.current && !courses && routeKey) reloadCourseDirectory();
+        wasInCourse.current = courses;
+    }, [courses, routeKey, reloadCourseDirectory]);
+    // 普通路线目录排除已归档项。历史资料和课程引用仍使用完整数据源。
+    const routes = directory.result?.value?.filter((route) => route.databaseStatus !== 'archived');
+    const requestedRouteId = params.get('route');
+    // URL 中的路线可能已被删除或从未存在，此时回退到目录第一条，避免看板出现空白。
+    const selectedRouteId =
+        routes?.find(({ route_id }) => route_id === requestedRouteId)?.route_id ?? routes?.[0]?.route_id;
     const blocker = useBlocker(({ currentLocation, nextLocation }) => {
         const pathChanged = currentLocation.pathname !== nextLocation.pathname;
+        const confirmed = confirmedSearch.current;
+        confirmedSearch.current = null;
+        if (!pathChanged && confirmed === nextLocation.search) {
+            return false;
+        }
         const next = new URLSearchParams(nextLocation.search);
-        const courseBusy = courseDirty.current || courseSaving.current || editingDirty.current || editingSaving.current;
+        const differentRoute = (next.get('route') ?? routes?.[0]?.route_id) !== selectedRouteId;
+        // 同一课程内部的章节切换共用一份课程草稿，离开课程时仍拦截未保存输入。
+        const sameCourse =
+            !pathChanged &&
+            courses &&
+            courseId &&
+            next.get('view') === 'courses' &&
+            next.get('course') === courseId &&
+            (next.get('routeSource') ?? undefined) === sourceRouteId &&
+            next.get('route') === params.get('route');
+        if (sameCourse && !pending() && !editingSaving.current && !courseSaving.current) return false;
+        const courseBusy =
+            pending() || courseDirty.current || courseSaving.current || editingDirty.current || editingSaving.current;
 
         return (
             (courseBusy && (pathChanged || currentLocation.search !== nextLocation.search)) ||
-            (routeDirty && (pathChanged || next.get('view') === 'courses'))
+            (routeDirty &&
+                (pathChanged ||
+                    differentRoute ||
+                    (next.get('view') === 'courses' && next.get('routeSource') !== selectedRouteId)))
         );
     });
     useBeforeUnload(
         useCallback(
             (event) => {
                 if (
+                    pending() ||
                     routeDirty ||
                     courseDirty.current ||
                     courseSaving.current ||
@@ -107,23 +172,36 @@ export default function SharedLearningWorkspace() {
                     event.returnValue = true;
                 }
             },
-            [routeDirty],
+            [routeDirty, pending],
         ),
     );
     const [capabilityError, setCapabilityError] = useState(false);
     const [capabilities, setCapabilities] = useState<LearningCapabilities>();
     const [createdName, setCreatedName] = useState('');
-    // 路线目录和编排候选仅在路线视图加载。创建课程后递增版本触发刷新。
-    const routeKey = courses ? undefined : String(revision);
-    const directory = useAbortableQuery(routeKey, readRouteDirectory);
-    const courseDirectory = useAbortableQuery(routeKey, readRouteCourseDirectory);
-    // 普通路线目录排除已归档项。历史资料和课程引用仍使用完整数据源。
-    const routes = directory.result?.value?.filter((route) => route.databaseStatus !== 'archived');
-    const requestedRouteId = params.get('route');
-    // URL 中的路线可能已被删除或从未存在，此时回退到目录第一条，避免看板出现空白。
-    const selectedRouteId =
-        routes?.find(({ route_id }) => route_id === requestedRouteId)?.route_id ?? routes?.[0]?.route_id;
-    const detail = useAbortableQuery(courses ? undefined : selectedRouteId, loadSharedRoute);
+    const rosterId =
+        members && (!requestedRouteId || selectedRouteId === requestedRouteId) ? selectedRouteId : undefined;
+    function setRosterRouteId(id?: string) {
+        const next = new URLSearchParams(params);
+        if (id) {
+            next.set('view', 'members');
+            next.set('route', id);
+            setParams(next, { state: { returnToBoard: location.search } });
+        } else {
+            next.delete('view');
+            const previous = location.state?.returnToBoard;
+            if (
+                typeof previous === 'string' &&
+                (new URLSearchParams(previous).get('route') ?? routes?.[0]?.route_id) === selectedRouteId
+            ) {
+                confirmedSearch.current = previous;
+                navigate(-1);
+            } else {
+                confirmedSearch.current = next.size ? '?' + next.toString() : '';
+                setParams(next, { replace: true });
+            }
+        }
+    }
+    const detail = useAbortableQuery(keepBoard ? selectedRouteId : undefined, loadSharedRoute);
     const selectedDetail = detail.result?.value;
     // 只把选中路线的完整详情合入快照，其余路线仍是摘要，看板因此只需读取一条详情。
     const snapshot = routes && {
@@ -170,27 +248,19 @@ export default function SharedLearningWorkspace() {
         return () => controller.abort();
     }, [catalogVisible, catalogAttempt]);
 
-    useEffect(() => {
-        // 延迟读取路线引用，使课程目录能独立展示并处理错误。
-        if (!((catalogVisible && hasCatalog) || (courses && (sourceRouteId || referencesAttempt > 0)))) return;
-        const controller = new AbortController();
-        void loadSharedRouteReferences(controller.signal)
-            .then((routes) => {
-                if (!controller.signal.aborted) setReferences({ routes });
-            })
-            .catch((error: unknown) => {
-                if (!controller.signal.aborted) setReferences({ error: loadErrorMessage(error) });
-            });
-        return () => controller.abort();
-    }, [catalogVisible, hasCatalog, referencesAttempt, courses, sourceRouteId]);
+    // 按列表和课程分别读取，切换或重试时旧引用立即失效。章节间共用本轮结果。
+    const referencesKey =
+        catalogVisible && hasCatalog ? 'catalog' : courses && courseId && !creating ? 'course:' + courseId : undefined;
+    const { result: references, retry: retryReferences } = useAbortableQuery(referencesKey, readReferences);
 
     // 标题跟随视图切换；卸载时恢复站点默认标题，避免离开后仍显示“课程库”。
     useEffect(() => {
+        if (courses && courseId) return;
         document.title = heading + ' · 卓工协会管理后台';
         return () => {
             document.title = '卓工协会 · 综合管理后台';
         };
-    }, [heading]);
+    }, [heading, courseId, courses]);
 
     /**
      * 用写入响应就地更新目录和当前详情，保留服务端分配的阶段 ID 与校验时间。
@@ -259,7 +329,24 @@ export default function SharedLearningWorkspace() {
      * @param showCourses 是否打开课程库。
      */
     function chooseView(showCourses: boolean) {
-        if (courses === showCourses && !creating) return;
+        if (courses === showCourses && !creating && !courseId) return;
+        if (showCourses && !sourceRouteId && courses && (courseId || creating)) {
+            chooseCourse();
+            return;
+        }
+        if (!showCourses && sourceRouteId && courseId) {
+            chooseCourse();
+            return;
+        }
+        if (
+            !showCourses &&
+            sourceRouteId &&
+            location.state?.courseFromRoute === sourceRouteId &&
+            !params.has('chapter')
+        ) {
+            navigate(-1);
+            return;
+        }
         const route = params.get('route');
         const next = new URLSearchParams();
         if (showCourses) next.set('view', 'courses');
@@ -275,15 +362,27 @@ export default function SharedLearningWorkspace() {
      * @param courseId 要打开的课程 ID，省略时返回课程目录。
      */
     function chooseCourse(courseId?: string) {
+        // 路线和列表进入同一课程时返回目标不同。深链没有可信历史记录，直接回到指定路线。
+        const depth = location.state?.chapterFromCourse ? 2 : 1;
+        if (!courseId && !sourceRouteId && (location.state?.courseFromList || location.state?.creatingFromList)) {
+            navigate(-depth);
+            return;
+        }
+        if (!courseId && sourceRouteId) {
+            if (location.state?.courseFromRoute === sourceRouteId) navigate(-depth);
+            else setParams(new URLSearchParams({ route: sourceRouteId }), { replace: true });
+            return;
+        }
         const next = new URLSearchParams(params);
         next.set('view', 'courses');
         next.delete('chapter');
         next.delete('routeSource');
         next.delete('version');
         next.delete('create');
+        next.delete('edit');
         if (courseId) next.set('course', courseId);
         else next.delete('course');
-        setParams(next);
+        setParams(next, { state: courseId ? { courseFromList: true } : undefined });
     }
 
     /**
@@ -297,7 +396,17 @@ export default function SharedLearningWorkspace() {
         const next = new URLSearchParams(params);
         if (chapterId) next.set('chapter', chapterId);
         else next.delete('chapter');
-        setParams(next);
+        if (!chapterId && location.state?.chapterFromCourse === courseId) {
+            navigate(-1);
+            return;
+        }
+        // 新增章节在本地弹窗应用成功后切入同一份草稿，放行这一笔明确的内部导航。
+        const pushChild = !!chapterId && !params.has('chapter');
+        confirmedSearch.current = '?' + next.toString();
+        setParams(next, {
+            replace: !pushChild,
+            state: { ...location.state, chapterFromCourse: pushChild ? courseId : location.state?.chapterFromCourse },
+        });
     }
 
     /**
@@ -311,18 +420,19 @@ export default function SharedLearningWorkspace() {
         courseId,
         chapterId,
         routeId,
-        versionId,
+        edit,
     }: {
         courseId: string;
         chapterId?: string;
         routeId: string;
-        versionId?: string;
+        edit?: boolean;
     }) {
         const next = new URLSearchParams({ view: 'courses', course: courseId, route: routeId, routeSource: routeId });
 
+        if (edit) next.set('edit', 'course');
         if (chapterId) next.set('chapter', chapterId);
-        if (versionId) next.set('version', versionId);
-        setParams(next);
+        next.delete('version');
+        setParams(next, { state: { courseFromRoute: routeId } });
     }
 
     function openStandaloneCourse() {
@@ -331,10 +441,10 @@ export default function SharedLearningWorkspace() {
         next.set('view', 'courses');
         next.set('create', 'course');
         setCreatedName('');
-        setParams(next);
+        setParams(next, { state: { creatingFromList: true } });
     }
 
-    function finishStandaloneCourse(id: string, notice: string, versionId?: string) {
+    function finishStandaloneCourse(id: string, notice: string) {
         const next = new URLSearchParams(params);
 
         // 回执已核实。导航阻塞器同步读 ref，不能依赖前一次渲染的保存状态。
@@ -342,24 +452,22 @@ export default function SharedLearningWorkspace() {
         trackCourseSaving(false);
         next.delete('create');
         next.set('course', id);
-        if (versionId) next.set('version', versionId);
+        next.delete('version');
         setCreatedName(notice);
         setRevision((value) => value + 1);
-        setParams(next, { replace: true });
+        confirmedSearch.current = '?' + next.toString();
+        setParams(next, { replace: true, state: { courseFromList: location.state?.creatingFromList === true } });
     }
 
-    function refreshAfterAvailability(saved?: CourseAvailability) {
-        if (saved)
-            setCatalog((previous) => ({
-                items: previous?.items?.map((item) =>
-                    item['course_id'] === saved['course_id'] ? { ...item, ...saved } : item,
-                ),
-            }));
+    function refreshAfterAvailability(saved: CourseAvailability[]) {
+        const changed = new Map(saved.map((row) => [row.course_id, row]));
+        setCatalog((previous) => ({
+            ...previous,
+            items: previous?.items?.map((row) => ({ ...row, ...changed.get(row.course_id) })),
+        }));
         setCatalogAttempt((value) => value + 1);
     }
 
-    // 任务写入能力独立于路线权限，未明确返回 true 时不开放章节编辑。
-    const canWriteTasks = hasBusinessAccess && capabilities?.['can_write_tasks'] === true;
     const canWriteCourseVersions = hasBusinessAccess && capabilities?.['can_write_course_versions'] === true;
     const canCreateCourse = canWriteCourseVersions && capabilities?.['can_create_course'] === true;
     const canManageAvailability = hasBusinessAccess && capabilities?.['can_manage_course_availability'] === true;
@@ -382,154 +490,186 @@ export default function SharedLearningWorkspace() {
 
     // 课程库与路线看板互斥渲染；进入课程库后路线目录停止读取，返回时由 effect 重新发起。
     return (
-        <section className={styles.workspace}>
-            {createdName && courses && (
-                <Alert type="success" showIcon closable onClose={() => setCreatedName('')} title={createdName} />
-            )}
-            {creating ? (
-                <>
-                    <header className={styles.heading}>
-                        <h1>{heading}</h1>
-                        {tabs}
-                    </header>
-                    {canCreateCourse ? (
-                        <NewStandaloneCourse
-                            onDirty={trackCourseDirty}
-                            onSaving={trackCourseSaving}
-                            onCancel={() => chooseCourse()}
-                            onSaved={finishStandaloneCourse}
-                        />
-                    ) : capabilityError ? (
-                        <Alert
-                            type="error"
-                            title="新建课程权限读取失败"
-                            action={<Button onClick={() => setRevision((value) => value + 1)}>重试</Button>}
-                        />
-                    ) : capabilities ? (
-                        <Alert type="warning" title="当前账号无权新建课程。" />
-                    ) : (
-                        <Spin />
-                    )}
-                </>
-            ) : courses ? (
-                <CourseLibrary
-                    courses={catalog?.items}
-                    catalogError={catalog?.error}
-                    retryCatalog={() => {
-                        setCatalog(undefined);
-                        setCatalogAttempt((value) => value + 1);
-                    }}
-                    routes={references?.routes}
-                    referencesError={references?.error}
-                    retryReferences={() => {
-                        setReferences(undefined);
-                        setReferencesAttempt((value) => value + 1);
-                    }}
-                    headerActions={tabs}
-                    courseId={courseId}
-                    onSelectCourse={chooseCourse}
-                    chapterId={params.get('chapter') ?? undefined}
-                    sourceRouteId={sourceRouteId}
-                    versionId={params.get('version') ?? undefined}
-                    onAvailabilityChanged={canManageAvailability ? refreshAfterAvailability : undefined}
-                    onSelectChapter={chooseChapter}
-                    canWriteTasks={canWriteTasks}
-                    canWriteCourseVersions={canWriteCourseVersions}
-                    onCreateCourse={canCreateCourse ? openStandaloneCourse : undefined}
-                    onEditingDirty={(value) => {
-                        editingDirty.current = value;
-                    }}
-                    onEditingSaving={(value) => {
-                        editingSaving.current = value;
-                        setEditingSaving(value);
-                    }}
-                />
-            ) : (
-                <>
-                    {!snapshot && (
+        <AdminDraftScope value={entries}>
+            <section className={styles.workspace}>
+                {createdName && courses && (
+                    <Alert type="success" showIcon closable onClose={() => setCreatedName('')} title={createdName} />
+                )}
+                {creating ? (
+                    <>
                         <header className={styles.heading}>
                             <h1>{heading}</h1>
                             {tabs}
                         </header>
-                    )}
-                    {directory.result?.error && (
-                        <Alert
-                            type="error"
-                            title={directory.result.error}
-                            action={
-                                <Button autoInsertSpace={false} onClick={directory.retry}>
-                                    重试路线目录
-                                </Button>
-                            }
-                        />
-                    )}
-                    {courseDirectory.result?.error && (
-                        <Alert
-                            type="warning"
-                            title="编排课程目录加载失败"
-                            description={courseDirectory.result.error}
-                            action={
-                                <Button autoInsertSpace={false} onClick={courseDirectory.retry}>
-                                    重试课程目录
-                                </Button>
-                            }
-                        />
-                    )}
-                    {snapshot ? (
-                        <SharedRouteManagement
-                            snapshot={snapshot}
-                            onDirty={setRouteDirty}
-                            onCourseSaving={trackCourseSaving}
-                            newCourseActions={(cancel) => (
-                                <nav data-learning-views="" className={styles.tabs} aria-label="学习路径视图">
-                                    <Button type="text" onClick={cancel}>
-                                        路线管理
+                        {canCreateCourse ? (
+                            <NewStandaloneCourse
+                                onDirty={trackCourseDirty}
+                                onSaving={trackCourseSaving}
+                                onCancel={() => chooseCourse()}
+                                onSaved={finishStandaloneCourse}
+                            />
+                        ) : capabilityError ? (
+                            <Alert
+                                type="error"
+                                title="新建课程权限读取失败"
+                                action={<Button onClick={() => setRevision((value) => value + 1)}>重试</Button>}
+                            />
+                        ) : capabilities ? (
+                            <Alert type="warning" title="当前账号无权新建课程。" />
+                        ) : (
+                            <Spin />
+                        )}
+                    </>
+                ) : courses ? (
+                    <CourseLibrary
+                        courses={catalog?.items}
+                        catalogError={catalog?.error}
+                        retryCatalog={() => {
+                            setCatalog(undefined);
+                            setCatalogAttempt((value) => value + 1);
+                        }}
+                        routes={references?.value}
+                        referencesError={references?.error}
+                        retryReferences={retryReferences}
+                        headerActions={tabs}
+                        courseId={courseId}
+                        onSelectCourse={chooseCourse}
+                        chapterId={params.get('chapter') ?? undefined}
+                        sourceRouteId={sourceRouteId}
+                        startEditing={params.get('edit') === 'course'}
+                        onAvailabilityChanged={canManageAvailability ? refreshAfterAvailability : undefined}
+                        onSelectChapter={chooseChapter}
+
+                        canWriteCourseVersions={canWriteCourseVersions}
+                        onCreateCourse={canCreateCourse ? openStandaloneCourse : undefined}
+                        onEditingDirty={(value) => {
+                            editingDirty.current = value;
+                        }}
+                        onEditingSaving={(value) => {
+                            editingSaving.current = value;
+                            setEditingSaving(value);
+                        }}
+                    />
+                ) : null}
+                {keepBoard && (
+                    <>
+                        {!courses && !snapshot && (
+                            <header className={styles.heading}>
+                                <h1>{heading}</h1>
+                                {tabs}
+                            </header>
+                        )}
+                        {!courses && directory.result?.error && (
+                            <Alert
+                                type="error"
+                                title={directory.result.error}
+                                action={
+                                    <Button autoInsertSpace={false} onClick={directory.retry}>
+                                        重试路线目录
                                     </Button>
-                                    <Button type="primary" aria-pressed onClick={() => chooseView(true)}>
-                                        课程库
+                                }
+                            />
+                        )}
+                        {!courses && courseDirectory.result?.error && (
+                            <Alert
+                                type="warning"
+                                title="编排课程目录加载失败"
+                                description={courseDirectory.result.error}
+                                action={
+                                    <Button autoInsertSpace={false} onClick={courseDirectory.retry}>
+                                        重试课程目录
                                     </Button>
-                                </nav>
-                            )}
-                            headerActions={tabs}
-                            sharedDraftActions={routeActions}
-                            canCreateCourse={canCreateCourse}
-                            onOpenSharedCourse={openRouteCourse}
-                            onEditSharedChapter={canWriteTasks ? openRouteCourse : undefined}
-                            selectedRouteId={selectedRouteId}
-                            onSelectRoute={(id) => setParams({ route: id })}
-                            detailPending={Boolean(selectedRouteId && !detail.result)}
-                            detailError={detail.result?.error}
-                            retryDetail={detail.retry}
-                            loadRoute={loadSharedRoute}
-                            loadCourse={loadSharedCourse}
-                        />
-                    ) : (
-                        !directory.result?.error && <Spin />
-                    )}
-                </>
-            )}
-            <Modal
-                open={blocker.state === 'blocked'}
-                title={leavingCourse ? '离开课程编辑？' : '离开路线编辑？'}
-                okText="放弃并离开"
-                cancelText="继续编辑"
-                okButtonProps={{ disabled: anyCourseSaving }}
-                onOk={() => {
-                    if (anyCourseSaving) return;
-                    courseDirty.current = false;
-                    courseSaving.current = false;
-                    editingDirty.current = false;
-                    editingSaving.current = false;
-                    blocker.proceed?.();
-                }}
-                onCancel={() => blocker.reset?.()}
-            >
-                {anyCourseSaving
-                    ? '正在保存课程，请等待完成。'
-                    : leavingCourse
-                      ? '当前课程有未保存的修改。'
-                      : '当前路线有未保存的修改。'}
-            </Modal>
-        </section>
+                                }
+                            />
+                        )}
+                        {snapshot ? (
+                            <SharedRouteManagement
+                                hidden={courses}
+                                snapshot={snapshot}
+                                onDirty={setRouteDirty}
+                                onCourseSaving={trackCourseSaving}
+                                newCourseActions={(cancel) => (
+                                    <nav data-learning-views="" className={styles.tabs} aria-label="学习路径视图">
+                                        <Button type="text" onClick={cancel}>
+                                            路线管理
+                                        </Button>
+                                        <Button type="primary" aria-pressed onClick={() => chooseView(true)}>
+                                            课程库
+                                        </Button>
+                                    </nav>
+                                )}
+                                headerActions={tabs}
+                                sharedDraftActions={routeActions}
+                                canCreateCourse={canCreateCourse}
+                                onOpenSharedCourse={openRouteCourse}
+                                onEditSharedCourse={
+                                    canWriteCourseVersions
+                                        ? (target) => openRouteCourse({ ...target, edit: true })
+                                        : undefined
+                                }
+                                selectedRouteId={selectedRouteId}
+                                rosterRouteId={rosterId}
+                                setRosterRouteId={setRosterRouteId}
+                                onArchived={(id) => {
+                                    // 归档只移除目录当前项，不整页重载，不丢失其他路线和课程库的查看位置。
+                                    const nextId = routes?.find((route) => route.route_id !== id)?.route_id;
+                                    directory.setResult((current) =>
+                                        current?.value && current.key === routeKey
+                                            ? { ...current, value: current.value.filter((row) => row.route_id !== id) }
+                                            : current,
+                                    );
+                                    const next = new URLSearchParams(nextId ? { route: nextId } : {});
+                                    confirmedSearch.current = next.size ? '?' + next.toString() : '';
+                                    setParams(next, { replace: true });
+                                }}
+                                onSelectRoute={(id) => {
+                                    const next = new URLSearchParams({ route: id });
+                                    confirmedSearch.current = '?' + next.toString();
+                                    setParams(next);
+                                }}
+                                detailPending={Boolean(selectedRouteId && !detail.result)}
+                                detailError={detail.result?.error}
+                                retryDetail={detail.retry}
+                                loadRoute={loadSharedRoute}
+                                loadCourse={loadSharedCourse}
+                            />
+                        ) : (
+                            !courses && !directory.result?.error && <Spin />
+                        )}
+                    </>
+                )}
+                <AdminModal
+                    open={blocker.state === 'blocked'}
+                    title={members ? '离开适用成员？' : leavingCourse ? '离开课程编辑？' : '离开路线编辑？'}
+
+                    okText="放弃并离开"
+                    cancelText="继续编辑"
+                    okType="default"
+                    okButtonProps={{ danger: true, disabled: anyCourseSaving || busy() }}
+                    onOk={() => {
+                        if (anyCourseSaving || busy()) return;
+                        courseDirty.current = false;
+                        courseSaving.current = false;
+                        editingDirty.current = false;
+                        editingSaving.current = false;
+                        if (creating) courseCreation(identity.id).finish();
+                        blocker.proceed?.();
+                    }}
+                    onCancel={() => blocker.reset?.()}
+                >
+                    {busy()
+                        ? '正在提交修改，请等待完成。'
+                        : anyCourseSaving
+                          ? '正在保存课程，请等待完成。'
+                          : leavingCourse
+                            ? creating && courseCreation(identity.id).pending()
+                                ? '请先核对课程库。放弃将结束本次建课，已写入的内容不会撤销。'
+                                : '当前课程有未保存的修改。'
+                            : members
+                              ? '离开将丢弃当前名单中未保存的变更。'
+                              : '当前路线有未保存的修改。'}
+                </AdminModal>
+            </section>
+        </AdminDraftScope>
     );
 }

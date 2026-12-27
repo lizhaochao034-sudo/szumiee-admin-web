@@ -1,0 +1,643 @@
+/* 课程与章节共用内页，字段边框、焦点和表格控件高度取自通用规范。 */
+.ce-creation {
+    margin-top: 16px;
+    color: #27314b;
+    font: inherit;
+}
+.ce-panel {
+    font-size: 14px;
+    line-height: 1.6;
+    color: #27314b;
+    min-width: 0;
+}
+.ce-panel h2,
+.ce-panel h3,
+.ce-panel p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.ce-row,
+.ce-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.ce-row {
+    justify-content: space-between;
+}
+.ce-panel .ant-btn {
+    padding-inline: 13px;
+    height: 34px;
+}
+.ce-summary {
+    padding: 14px 18px;
+    min-height: 83px;
+    border-bottom: 1px solid #e7e0f4;
+}
+.ce-summary > div {
+    min-width: 0;
+}
+.ce-summary h2 {
+    font-size: 19px;
+    line-height: 28px;
+    font-weight: 650;
+    margin-bottom: 4px;
+}
+.ce-panel small,
+.ce-drop small,
+.admin-picked-count {
+    font-size: 13px;
+    color: #737b96;
+    font-weight: 400;
+}
+.ce-summary small {
+    display: block;
+}
+.ce-summary .ant-btn-primary:not(:disabled) {
+    box-shadow: none;
+}
+.ce-panel[data-editing='false'] .ce-summary .ant-btn-primary {
+    height: 32px;
+}
+.ce-body {
+    min-width: 0;
+    padding: 14px 16px 20px;
+}
+.ce-panel h3 {
+    font-weight: 650;
+    font-size: 15px;
+    line-height: 24px;
+}
+.ce-panel h3 small,
+.ce-panel summary small {
+    margin-left: 8px;
+}
+.ce-basic {
+    border: 1px solid #e7e0f4;
+    background: #faf9fc;
+    border-radius: 10px;
+}
+.ce-basic summary {
+    font-weight: 600;
+    cursor: pointer;
+    padding: 12px 14px;
+    line-height: 20px;
+}
+.ce-fields {
+    display: grid;
+    gap: 12px 24px;
+    min-width: 0;
+}
+.ce-basic .ce-fields {
+    padding: 8px 14px 14px;
+    gap: 12px 24px;
+}
+.ce-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    color: #30334d;
+    overflow-wrap: anywhere;
+    line-height: 22px;
+}
+.ce-fields label > span:not([class]) {
+    white-space: pre-wrap;
+    color: #46516a;
+}
+.ce-fields [role='alert'] {
+    color: var(--admin-danger) !important;
+    font-size: 12px;
+}
+.ce-fields .ant-select {
+    width: 100%;
+}
+.ce-panel[data-editing='true'] .ce-basic summary {
+    padding-block: 16px 12px;
+}
+.ce-panel[data-editing='true'] .ce-fields label {
+    gap: 6px;
+}
+.ce-panel[data-editing='true'] .ce-basic .ce-fields {
+    padding-block: 8px 14px;
+}
+.ce-panel .ce-basic textarea.ant-input {
+    min-height: 88px;
+}
+.ce-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ce-pair > label:last-child {
+    grid-column: 1/-1;
+}
+.ce-panel .admin-fold-head {
+    margin: 20px 0 9px;
+    min-height: 34px;
+}
+.ce-panel .admin-fold-head button {
+    color: #636e86;
+}
+.ce-panel .admin-fold-item {
+    overflow: clip;
+    margin: 9px 0;
+    border-radius: 9px;
+}
+.ce-panel .admin-fold-item summary {
+    padding: 12px 14px;
+    line-height: 22px;
+    color: #26324a;
+    background: #faf9fc;
+}
+.ce-panel .admin-fold-item .admin-row-tools {
+    padding: 10px 14px;
+}
+.admin-picked-count {
+    margin-right: auto;
+    padding-left: 10px;
+}
+.ce-panel .admin-edit-scroll {
+    padding: 0;
+}
+.ce-panel .admin-edit-table {
+    font-size: 14px;
+}
+.ce-panel .admin-edit-table td {
+    padding: 10px 8px;
+}
+.ce-panel .admin-edit-table tr:last-child {
+    border-bottom: 0;
+}
+.ce-panel .admin-edit-table th {
+    border-top: 1px solid #eee8f4;
+    color: #645e76;
+    height: 43px;
+}
+.ce-panel .admin-edit-table td:has([role='alert']) {
+    vertical-align: top;
+}
+.ce-panel .admin-edit-table td {
+    vertical-align: top;
+}
+.ce-panel .admin-edit-table td:nth-child(1),
+.ce-panel .admin-edit-table td:nth-child(2),
+.ce-panel .admin-edit-table td:nth-child(5) {
+    vertical-align: middle;
+}
+.ce-panel .admin-edit-table .ant-input-suffix {
+    color: #667085;
+    font-size: 13px;
+    white-space: nowrap;
+}
+.ce-panel .admin-edit-table .ant-input-affix-wrapper input {
+    min-width: 0;
+}
+.ce-panel .admin-edit-table .ant-input-affix-wrapper {
+    width: 100%;
+}
+.ce-panel .course-resources {
+    margin: 20px 0 14px;
+    padding: 16px;
+}
+.ce-chapter-head {
+    margin: 14px 0 10px;
+}
+.ce-chapters {
+    border: 1px solid #e7e0f4;
+    border-radius: 9px;
+    overflow: clip;
+}
+.ce-chapters button {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    gap: 12px;
+    min-height: 48px;
+    padding: 9px 12px;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: #fff;
+    border: none;
+}
+.ce-chapters button + button {
+    border-top: 1px solid #e7e0f4;
+}
+.ce-chapters button:hover {
+    background: #faf9fc;
+}
+.ce-chapters button:focus-visible {
+    outline-offset: -3px;
+}
+.ce-chapters strong {
+    overflow-wrap: anywhere;
+}
+.ce-chapters small {
+    margin-left: auto;
+    white-space: nowrap;
+}
+.ce-chapters button > span:first-child,
+.ce-chapter-number {
+    background: #f1ebfa;
+    color: #745399;
+    border-radius: 6px;
+    font-size: 13px;
+    flex: none;
+    padding-inline: 6px;
+    min-width: 26px;
+    line-height: 26px;
+    text-align: center;
+}
+.ce-chapter {
+    min-height: 52px;
+    margin: 0 0 8px;
+}
+.ce-chapter .ant-btn {
+    align-self: flex-start;
+}
+.ce-chapter h2 {
+    font-size: 19px;
+    line-height: 27px;
+    border-left: 3px solid #8758c6;
+    padding-left: 12px;
+}
+.ce-chapter h2 span {
+    display: inline-block;
+    margin-right: 12px;
+    font-size: 16px;
+    color: #704b98;
+}
+.ce-panel .ce-chapter + .ce-fields {
+    padding-top: 9px;
+    gap: 20px;
+}
+.ce-panel[data-editing='true'] .ce-chapter + .ce-fields label {
+    gap: 8px;
+}
+.ce-body > section[aria-label='本章任务'] .admin-fold-item summary {
+    padding-block: 14px;
+}
+.ce-panel section[aria-label='本章任务'] + .course-resources {
+    margin-top: 12px;
+}
+.ce-copy {
+    white-space: pre-wrap;
+}
+.ce-body > .admin-fold-item,
+.ce-body > section[aria-label='本章任务'] {
+    margin-top: 16px;
+}
+.ce-jobs {
+    margin-top: 12px;
+}
+main[data-v17] :is(.ce-jobs, .ce-chapters) .ant-empty {
+    margin: 12px 0;
+}
+.ce-jobs .ant-empty {
+    justify-self: center;
+}
+.ce-jobs .ant-empty .ant-empty-image {
+    height: 36px;
+    margin-bottom: 5px;
+}
+.ce-chapters .ant-empty-image {
+    height: 33px;
+}
+.ce-feedback {
+    margin: 10px 16px 0;
+}
+.ce-empty,
+.ce-drop {
+    margin: 12px auto;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+}
+.ce-empty {
+    padding: 18px;
+    border: 1px dashed #e0d4f5;
+    border-radius: 10px;
+    background: #faf9fc;
+    color: #777d94;
+}
+.ce-import-current {
+    background: #f8f7fb;
+    border-radius: 10px;
+    color: #636982;
+    padding: 14px 16px;
+    margin: 16px 0;
+    font-size: 14px;
+    line-height: 22px;
+}
+/* 单课导入各步共用同一标题和操作栏，长表只滚动中间区域。 */
+.ant-modal-root .ant-modal.ce-import-dialog .ant-modal-header {
+    padding: 18px 54px 16px 24px;
+}
+.ant-modal-root .ant-modal.ce-import-dialog .ant-modal-footer {
+    padding: 12px 24px;
+}
+.ce-import-footer .ant-btn {
+    height: 34px;
+    padding-inline: 15px;
+}
+.ce-import-steps.ant-steps {
+    padding-inline: 4px;
+}
+.ant-modal.ce-import-dialog .ce-import-steps.ant-steps .ant-steps-item.ant-steps-item-process .ant-steps-item-icon {
+    background: var(--admin-action-gradient);
+}
+.ce-import-dialog .ce-import-steps.ant-steps .ant-steps-item-finish .ant-steps-item-icon {
+    background: #ede8fc;
+}
+.ce-import-file strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.ce-import-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    text-align: center;
+}
+.ce-import-counts b {
+    display: block;
+    color: #704aab;
+    font-size: 21px;
+    line-height: 33px;
+}
+.ce-import-success,
+.ce-import-counts b.ce-import-success {
+    color: #087c5b;
+}
+.ce-import-error,
+.ce-import-counts b.ce-import-error {
+    color: var(--admin-danger);
+    overflow-wrap: anywhere;
+}
+.ce-drop {
+    cursor: pointer;
+    color: #504565;
+    width: 100%;
+    min-height: 144px;
+    background: #faf9fd;
+    border: 1px dashed #b9aeed;
+    border-radius: 12px;
+    padding: 18px;
+    overflow-wrap: anywhere;
+    margin: 14px auto 6px;
+}
+.ce-drop:hover {
+    border-color: var(--admin-accent);
+}
+.ce-drop > .anticon {
+    color: var(--admin-accent);
+    font-size: 21px;
+}
+.ce-review-grid {
+    max-height: min(34dvh, 280px);
+    overflow: auto;
+}
+.ce-review-grid table {
+    border-collapse: collapse;
+    width: 100%;
+    text-align: center;
+    table-layout: fixed;
+    color: #536080;
+    font-size: 14px;
+}
+.ce-review-grid th:first-child {
+    width: 44px;
+}
+.ce-review-grid :is(th, td):nth-child(2) {
+    text-align: left;
+}
+.ce-review-grid th:last-child {
+    width: 55%;
+}
+.ce-review-grid :is(th, td) {
+    height: 44px;
+    padding: 9px 6px;
+    border-bottom: 1px solid #efeaf6;
+    overflow-wrap: anywhere;
+}
+.ce-review-grid th {
+    position: sticky;
+    top: 0;
+    background: #faf8fd;
+}
+@container (max-width:580px) {
+    .ce-pair {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .ce-body {
+        padding-inline: 10px;
+    }
+    .ce-panel .ce-summary {
+        padding: 14px;
+    }
+    .ce-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+main[data-v17] .ce-panel .ce-basic textarea.ant-input {
+    min-height: 88px;
+}
+.ce-panel[data-editing='false'] .ce-basic .ce-fields {
+    padding-bottom: 13px;
+}
+.ce-panel .course-resources {
+    padding-block: 15px;
+}
+
+.ce-reuse-search .admin-search {
+    width: min(270px, 100%);
+}
+.ce-reuse.ant-radio-group {
+    display: block;
+    margin: 14px 0;
+    max-height: min(252px, 42dvh);
+    font-size: 14px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid #e9e3f0;
+    border-radius: 10px;
+}
+.ce-reuse .ant-radio-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    min-width: 490px;
+    padding: 9px 10px;
+    min-height: 47px;
+    border-bottom: 1px solid #efeaf6;
+}
+.ce-reuse .ant-radio-wrapper:hover,
+.ce-reuse .ant-radio-wrapper-checked {
+    background: #f8f5fc;
+}
+.ce-reuse .ant-radio-wrapper > span:last-child {
+    padding: 0;
+    min-width: 0;
+    flex: 1;
+}
+.ce-reuse-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(3, 90px);
+    gap: 6px;
+    align-items: center;
+    overflow-wrap: anywhere;
+    text-align: center;
+}
+.ce-reuse-row > :first-child {
+    text-align: left;
+}
+.ce-reuse > .ce-reuse-row {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 11px 10px 11px 34px;
+    font-weight: 600;
+    min-width: 490px;
+    background: #f8f7fb;
+    color: #635c76;
+}
+.ce-job-fields .ce-drop {
+    margin: 0;
+    min-height: 92px;
+    gap: 4px;
+    padding: 12px;
+}
+.ce-job-fields .ce-attachments {
+    min-height: 86px;
+}
+.ce-job-fields small {
+    color: #737b96;
+    font-size: 13px;
+}
+.ce-job-fields .ant-btn-link {
+    padding: 0 6px;
+}
+.ce-job-fields .ce-pending-pdf {
+    justify-content: flex-start;
+    gap: 8px;
+    line-height: 22px;
+}
+.ce-job-fields .ce-pending-pdf .ant-btn {
+    height: 22px;
+}
+.ce-jobs > section h2 {
+    font-size: 19px;
+    line-height: 1.45;
+}
+.ce-jobs li {
+    overflow-wrap: anywhere;
+}
+.ce-jobs li p {
+    white-space: pre-wrap;
+}
+
+.ce-summary h2.ce-untitled {
+    font-weight: 400;
+    color: #777d94;
+}
+@media (min-height: 600px) and (min-width: 1080px) {
+    .ce-summary {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: white;
+    }
+    .ce-body :is(input, textarea, button, summary, [tabindex]),
+    .ce-feedback {
+        scroll-margin-top: 110px;
+    }
+}
+.ce-task-section:has(.ce-empty) h3 {
+    margin-top: 20px;
+}
+.ce-manage .admin-save-bar {
+    padding: 0 0 12px;
+}
+.ce-manage .admin-edit-table {
+    min-width: 620px;
+}
+.ce-manage .admin-edit-table td {
+    padding: 14px 8px;
+}
+.ce-manage .admin-edit-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+.ce-chapter-number {
+    display: inline-block;
+}
+.ce-manage .admin-edit-scroll {
+    max-height: min(50dvh, 510px);
+    padding: 0 0 7px;
+}
+.ce-manage small {
+    white-space: nowrap;
+    font-size: 13px;
+    color: #737b96;
+}
+.ce-manage-footer.admin-save-bar {
+    padding: 0;
+}
+.ce-reuse-row strong {
+    color: #29334a;
+}
+.ce-reuse .ce-reuse-row {
+    color: #636d86;
+}
+.ce-reuse-groups.ant-checkbox-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.ce-job-fields {
+    gap: 16px;
+}
+.ce-job-fields label {
+    gap: 8px;
+}
+.ce-job-fields .ce-drop > .anticon {
+    font-size: 16px;
+}
+body .ant-modal .ce-job-fields textarea.ant-input {
+    min-height: 110px;
+}
+@media (max-width: 480px) {
+    .ce-reuse-groups.ant-checkbox-group {
+        grid-template-columns: 1fr;
+    }
+}
+
+.ce-panel section[aria-label='本章任务'] + .course-resources {
+    margin-bottom: 0;
+}
+.ce-panel .ce-copy + section[aria-label='本章任务'] {
+    margin-top: 12px;
+}
+
+.ce-new-chapter {
+    gap: 18px;
+}
+.ce-new-chapter label {
+    gap: 7px;
+}
+.ce-manage .admin-edit-scroll {
+    min-height: 95px;
+}
+.ce-reuse.ant-radio-group:has(+ .ce-copy) {
+    margin-bottom: 0;
+}
+.ce-reuse + .ce-copy {
+    margin: 0;
+}

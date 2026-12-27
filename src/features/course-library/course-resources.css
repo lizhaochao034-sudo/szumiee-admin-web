@@ -1,0 +1,175 @@
+/* 资料区不折叠，链接过长时就地换行。 */
+.course-resources {
+    min-width: 0;
+    background: #f9f8fc;
+    border: 1px solid #e8dff5;
+    border-radius: 10px;
+    padding: 16px;
+    color: #737f96;
+    font-size: 13px;
+    line-height: 1.65;
+}
+.course-resources .resource-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.course-resources .resource-heading strong {
+    font-size: 15px;
+    color: #554286;
+}
+.course-resources :is(ul, p) {
+    margin: 0;
+    padding: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.course-resources .resource-notes {
+    margin-bottom: 10px;
+}
+.course-resources li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-block: 8px;
+    border-top: 1px solid #e9e4f1;
+}
+.course-resources li > div:first-child {
+    flex: 1;
+    min-width: 100px;
+    overflow-wrap: anywhere;
+}
+.course-resources a {
+    color: var(--admin-focus);
+    font-size: 14px;
+}
+.course-resources a:hover {
+    text-decoration: underline;
+}
+.lr-detail-head:has(+ .lr-scroll .lr-inline-chapter) > button:not([data-admin-back]) {
+    display: none;
+}
+.lr-inline-chapter h3 {
+    font-size: 17px;
+    margin: 2px 0 16px;
+    outline: none;
+}
+.lr-inline-chapter h3 span {
+    color: var(--admin-accent);
+}
+.lr-inline-chapter h4 {
+    font-size: 15px;
+    margin: 0;
+}
+.lr-inline-chapter small {
+    font-weight: 400;
+    color: #6a788e;
+}
+.lr-inline-chapter .lr-tasks {
+    margin-block: 12px;
+}
+
+.ce-resource-tools {
+    margin-left: auto;
+}
+.course-resources .ce-tools .ant-btn-link {
+    padding-inline: 4px;
+}
+.ce-drop.ce-file-drop {
+    margin: 0 0 16px;
+    min-height: 110px;
+    gap: 6px;
+    padding: 12px;
+}
+.ce-file-drop small {
+    font-size: 12px;
+}
+.ce-notes {
+    margin-top: 16px;
+    cursor: default;
+}
+.ce-notes summary {
+    color: #714a99;
+    cursor: pointer;
+}
+.ce-notes label {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+}
+.ce-fields.ce-material-fields {
+    gap: 16px;
+}
+.ce-material-fields label {
+    gap: 6px;
+}
+.ce-file-entry {
+    padding: 12px;
+    border: 1px solid #e8e2f2;
+    border-radius: 10px;
+    margin-bottom: 10px;
+}
+.ce-file-entry .ce-row {
+    margin-bottom: 10px;
+}
+.ce-material-fields small {
+    font-size: 12px;
+    color: #686079;
+}
+.ce-file-alert {
+    color: var(--admin-danger);
+    overflow-wrap: anywhere;
+}
+.ce-library-search b {
+    color: var(--admin-accent);
+}
+.ce-library-search {
+    margin-bottom: 14px;
+}
+.ce-library-search .admin-search {
+    width: min(270px, 100%);
+}
+.ce-picker {
+    max-height: min(45dvh, 370px);
+}
+.ce-picker table {
+    min-width: 620px;
+    table-layout: fixed;
+}
+.ce-picker table :is(th, td) {
+    height: 45px;
+    color: #53607b;
+}
+.ce-picker table th {
+    height: 46px;
+    color: #645e78;
+}
+.ce-picker th:first-child {
+    width: 44px;
+}
+.ce-picker :is(th, td):nth-child(2) {
+    text-align: left;
+}
+.ce-picker th:nth-child(3) {
+    width: 160px;
+}
+.ce-picker th:nth-child(4) {
+    width: 110px;
+}
+.ce-picker th:last-child {
+    width: 140px;
+}
+.ce-picker td small {
+    margin-left: 6px;
+    font-size: 12px;
+    color: #69738c;
+}
+.ce-picker tr[data-selected='true'] {
+    background: #f5f0fa;
+}
+.ce-picker + .cl-paging {
+    padding: 12px 0 0;
+}

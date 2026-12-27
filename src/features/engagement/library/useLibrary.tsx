@@ -1,388 +1,232 @@
-// 维护目录、搜索、文件版本、上传和引用状态。
-import { useEffect, useRef, useState } from 'react';
-import { useLatestRead } from '../../../shared/useLatestRead';
+// 资料管理范围、读取和当前页选择。目录或重新加载发生变化时取消旧请求。
+import { useEffect, useMemo, useState, useLayoutEffect, useRef } from 'react';
+import { App } from 'antd';
 import { useAdminSession } from '../../auth/session';
-import { type LibraryFile, MAX_UPLOAD_BYTES, refreshLibraryFile, uploadLibraryFile } from '../libraryFiles';
-import { bindUploadedFile, type CourseChoice } from '../uploadCourseBinding';
-import { readData, requestResource, useListing } from '../transport';
-import { useLibraryPages } from '../useLibraryPages';
+import type { LibraryFile } from '../libraryFiles';
+import { PAGE_SIZE, readFolderPath, type Folder } from './folders';
 import {
-    PAGE_SIZE,
-    type Folder,
-    type ListedFile,
-    identifyFolder,
-    identifyFile,
-    readFolderPath,
-    formatLocation,
-} from './folders';
+    fullPath,
+    parentOf,
+    arrangeRows,
+    keyOf,
+    readFiles,
+    readFolders,
+    type DiskRow,
+    type Order,
+    errorText,
+} from './data';
 
-// 维护目录、搜索、文件版本、上传和引用状态。
+// 主列表中的选择只对本页生效。
 export function useLibrary() {
-    const { identity } = useAdminSession();
-    const hasBusinessAccess = identity.write_capabilities?.['business_admin'] === true;
-    const canManageFolders = hasBusinessAccess && identity.write_capabilities?.['library_folder_write'] === true;
-    const canUpload = identity.write_capabilities?.['library_file_write'] === true;
-    const readDetails = useLatestRead();
-    const [archiveOpen, setArchiveOpen] = useState(false);
-    const [trail, setTrail] = useState<Folder[]>([]);
-    const [term, setTerm] = useState('');
-    const [locatedId, setLocatedId] = useState<string>();
-    const [detailLocation, setDetailLocation] = useState('资料云盘');
-    const sentinel = useRef<HTMLDivElement>(null);
-    const locatedButton = useRef<HTMLButtonElement>(null);
-    const needsFocus = useRef(false);
-    const [folderRevision, setFolderRevision] = useState(0);
-    const [fileRevision, setFileRevision] = useState(0);
-    const [detail, setDetail] = useState<LibraryFile>();
-    const [edit, setEdit] = useState<Folder>();
-    const [name, setName] = useState('');
-    const [target, setTarget] = useState('');
-    const [upload, setUpload] = useState<File>();
-    const [isUploadUncertain, setUploadUncertain] = useState(false);
-    const [fileTitle, setFileTitle] = useState('');
-    const [description, setDescription] = useState('');
-    const [uploadRoot, setUploadRoot] = useState('');
-    const [uploadPath, setUploadPath] = useState<Folder[]>([]);
-    const [purpose, setPurpose] = useState('general');
-    const [uploadCourse, setUploadCourse] = useState<CourseChoice>();
-    const [pendingBinding, setPendingBinding] = useState<{ file: LibraryFile; course: CourseChoice }>();
-    const [bindingError, setBindingError] = useState('');
-    const [message, setMessage] = useState('');
-    const [busy, setBusy] = useState(false);
-    const [form, setForm] = useState<'folder' | 'upload'>();
-    const [sizeOrder, setSizeOrder] = useState<'asc' | 'desc'>();
-    const [updateDate, setUpdateDate] = useState('');
-    const folder = trail.at(-1);
-    // 母菜单始终读取根目录，和下方表格的目录、分页无关。
-    const roots = useListing<Folder>('library/folders?offset=0&limit=100', folderRevision + fileRevision, true);
-    const folderId = folder?.['folder_id'];
-    const countKey = folderId + ':' + folderRevision + ':' + fileRevision;
-    const [nestedCounts, setNestedCounts] = useState<{ key: string; folder?: Folder }>();
-    const activeFolder =
-        trail.length === 1
-            ? roots?.page?.items.find((item) => item['folder_id'] === folderId)
-            : nestedCounts?.['key'] === countKey
-              ? nestedCounts['folder']
-              : undefined;
-    const isNested = trail.length > 1;
-
+    const caps = useAdminSession().identity.write_capabilities;
+    const foldersAllowed = caps?.business_admin === true && caps.library_folder_write === true;
+    const filesAllowed = caps?.library_file_write === true;
+    const [path, setPath] = useState<Folder[]>([]);
+    const id = path.at(-1)?.folder_id ?? null;
+    const [query, setQuery] = useState('');
+    const [order, setOrder] = useState<Order>();
+    const [page, setPage] = useState(1);
+    const [revision, reload] = useState(0);
+    const { message } = App.useApp();
+    const manual = useRef(false);
+    const [selection, select] = useState<string[]>([]);
+    const searchMode = !!query.trim();
+    const request = useMemo(() => ({ id, revision, searchMode }), [id, revision, searchMode]);
+    const [result, setData] = useState<{
+        request: typeof request;
+        folders: Folder[];
+        files: LibraryFile[];
+        failed?: boolean;
+    }>();
+    const data = result?.request === request ? result : undefined;
+    const [highlight, mark] = useState('');
+    const [scrollTarget, focusRow] = useState('');
+    const [notice, notify] = useState('');
+    const positions = useRef(new Map<string | null, { page: number; top: number }>());
+    const scrollTo = useRef<number | undefined>(undefined);
+    const pending = useRef<AbortController | undefined>(undefined);
+    const [expanded, setExpanded] = useState(false);
     useEffect(() => {
-        if (!folderId || !isNested) return;
         const controller = new AbortController();
-
-        requestResource('library/folders/' + folderId + '/path', { signal: controller.signal })
-            .then(async (response) => {
-                const path: Folder[] = await response.json();
-
-                if (!controller.signal.aborted) setNestedCounts({ key: countKey, folder: path.at(-1) });
+        const signal = controller.signal;
+        const announce = manual.current;
+        manual.current = false;
+        Promise.all([
+            request.searchMode ? Promise.resolve([]) : readFolders(request.id, signal),
+            readFiles(request.searchMode ? undefined : request.id, signal),
+        ])
+            .then(([folders, files]) => {
+                if (signal.aborted) return;
+                setData({ request, folders, files });
+                if (announce) void message.success('列表已刷新');
             })
             .catch(() => {
-                if (!controller.signal.aborted) setNestedCounts({ key: countKey });
+                if (!signal.aborted) setData({ request, folders: [], files: [], failed: true });
             });
-
         return () => controller.abort();
-    }, [countKey, folderId, isNested]);
-
-    const uploadDestination = uploadPath.at(-1)?.['folder_id'] ?? uploadRoot;
-    const uploadFolders = useListing<Folder>(
-        form === 'upload' && uploadDestination ? 'library/folders?limit=100&parent_id=' + uploadDestination : null,
-        folderRevision,
-    );
-    const query = term.trim();
-    const directory = folderId ? '&parent_id=' + encodeURIComponent(folderId) : '';
-    const dirs = useLibraryPages<Folder>(
-        query ? null : 'library/folders?limit=' + PAGE_SIZE + directory,
-        folderRevision + fileRevision,
-        identifyFolder,
-    );
-    const scope = query
-        ? 'q=' + encodeURIComponent(query)
-        : folderId
-          ? 'folder_id=' + encodeURIComponent(folderId)
-          : 'root_only=true';
-    const files = useLibraryPages<ListedFile>(
-        'library/files?' + scope + '&include_references=true&limit=' + PAGE_SIZE,
-        fileRevision,
-        identifyFile,
-    );
-    const targetFound = !!locatedId && files['items'].some((item) => identifyFile(item) === locatedId);
-    const loadFolders = !dirs['error'] && !dirs['pending'] && dirs['hasMore'] ? dirs['load'] : undefined;
-    const loadFiles = !files['error'] && !files['pending'] && files['hasMore'] ? files['load'] : undefined;
-    const scanFiles = (!!locatedId && !targetFound) || !!updateDate || !!sizeOrder;
-
-    useEffect(() => {
-        if (!sentinel.current || (!loadFolders && !loadFiles)) return;
-        const observer = new IntersectionObserver(
-            (entries) => {
-                if (!entries.some((entry) => entry.isIntersecting)) return;
-                loadFolders?.();
-                loadFiles?.();
-            },
-            { rootMargin: '0px 0px 240px' },
+    }, [request, message]);
+    useEffect(() => () => pending.current?.abort(), []);
+    const rows = useMemo(() => {
+        const text = query.trim().toLocaleLowerCase();
+        const files = data?.files ?? [];
+        return arrangeRows(
+            data?.folders ?? [],
+            text
+                ? files.filter((x) =>
+                      [x.title, x.filename, x.description, x.category].some((field) =>
+                          field?.toLocaleLowerCase().includes(text),
+                      ),
+                  )
+                : files,
+            order,
         );
-
-        observer.observe(sentinel.current);
-        return () => observer.disconnect();
-    }, [loadFiles, loadFolders]);
-
-    useEffect(() => {
-        if (scanFiles) loadFiles?.();
-    }, [scanFiles, loadFiles]);
-
-    useEffect(() => {
-        if (!targetFound || !locatedButton.current || !needsFocus.current || busy) return;
-        needsFocus.current = false;
-        locatedButton.current.scrollIntoView({ block: 'center' });
-        locatedButton.current.focus({ preventScroll: true });
-    }, [busy, targetFound]);
-
-    function navigateTo(path: Folder[]) {
-        setSizeOrder(undefined);
-        setUpdateDate('');
-        setNestedCounts(undefined);
-        setTrail(path);
-        setForm(undefined);
-        setEdit(undefined);
-        setName('');
-        setLocatedId(undefined);
-        needsFocus.current = false;
-        setDetail(undefined);
-        setTerm('');
+    }, [data, order, query]);
+    const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    const destination = highlight || scrollTarget;
+    const index = destination ? rows.findIndex((item) => keyOf(item) === destination) : -1;
+    const current = index < 0 ? Math.min(page, totalPages) : Math.floor(index / PAGE_SIZE) + 1;
+    useLayoutEffect(() => {
+        if (!data) return;
+        if (destination && index >= 0) {
+            document
+                .querySelector<HTMLElement>('[data-resource="' + CSS.escape(destination) + '"]')
+                ?.scrollIntoView({ block: 'nearest' });
+        } else if (scrollTo.current !== undefined)
+            document.querySelector('[data-admin-scroll]')?.scrollTo(0, scrollTo.current);
+        scrollTo.current = undefined;
+    }, [data, destination, highlight, index, current]);
+    const visible = useMemo(() => rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE), [current, rows]);
+    const selected = visible.filter((item) => selection.includes(keyOf(item)));
+    function toggle(item: DiskRow) {
+        const key = keyOf(item);
+        select((old) => (old.includes(key) ? old.filter((x) => x !== key) : [...old, key]));
     }
-
-    async function perform(action: () => Promise<void>) {
-        if (busy) return;
-        setBusy(true);
-        setMessage('');
+    function flip(next: number) {
+        pending.current?.abort();
+        setPage(next);
+        select([]);
+        mark('');
+        focusRow('');
+        notify('');
+        scrollTo.current = 0;
+    }
+    function remember() {
+        if (!searchMode)
+            positions.current.set(id, {
+                page: current,
+                top: document.querySelector('[data-admin-scroll]')?.scrollTop ?? 0,
+            });
+    }
+    function restore(next: string | null) {
+        const saved = positions.current.get(next);
+        flip(saved?.page ?? 1);
+        scrollTo.current = saved?.top ?? 0;
+    }
+    function sort(field: Order['field']) {
+        setOrder(
+            order?.field !== field
+                ? { field, direction: 1 }
+                : order.direction === 1
+                  ? { field, direction: -1 }
+                  : undefined,
+        );
+        flip(1);
+    }
+    function go(next: Folder[]) {
+        remember();
+        setExpanded(false);
+        setPath(next);
+        setQuery('');
+        restore(next.at(-1)?.folder_id ?? null);
+    }
+    function search(value: string) {
+        if (!searchMode && value.trim()) remember();
+        setQuery(value);
+        if (!value.trim() && searchMode) restore(id);
+        else flip(1);
+    }
+    async function locate(file: LibraryFile) {
+        pending.current?.abort();
+        const ctrl = new AbortController();
+        pending.current = ctrl;
         try {
-            await action();
-        } catch (error) {
-            setMessage(String(error));
-        } finally {
-            setBusy(false);
+            const next = await readFolderPath(file.folder_id, ctrl.signal);
+            if (ctrl.signal.aborted) return;
+            go(next);
+            mark(keyOf(file));
+        } catch (e) {
+            if (!ctrl.signal.aborted) notify(errorText(e));
         }
     }
-
     function refresh() {
-        setFolderRevision((value) => value + 1);
-        setFileRevision((value) => value + 1);
+        reload((n) => n + 1);
     }
-
-    // 保留原目录入口，读会话在打开维护表单前复用页面提示。
-    function allowFolderChange() {
-        if (!canManageFolders) setMessage('当前会话未开放目录维护');
-        return canManageFolders;
+    function saved(target: Folder[], item: DiskRow) {
+        go(target);
+        refresh();
+        if ('name' in item) focusRow(keyOf(item));
+        else mark(keyOf(item));
     }
-
-    async function saveFolder(change?: object) {
-        if (!canManageFolders) throw new Error('当前会话未开放目录维护');
-        if (change && edit) {
-            await readData('library/folders/' + edit['folder_id'], 'PATCH', {
-                expected_version: edit['version'],
-                ...change,
-            });
-        } else {
-            await readData('library/folders', 'POST', {
-                name,
-                kind: folder?.kind ?? 'custom',
-                parent_id: folder?.folder_id ?? null,
-            });
-        }
-        setEdit(undefined);
-        setName('');
-        setForm(undefined);
-        setMessage('目录已更新');
-        setFolderRevision((value) => value + 1);
-    }
-
-    function resetUploadDraft() {
-        setUpload(undefined);
-        setUploadUncertain(false);
-        setFileTitle('');
-        setDescription('');
-        setPurpose('general');
-        setUploadCourse(undefined);
-    }
-
-    async function applyBinding(binding: { file: LibraryFile; course: CourseChoice }) {
-        setBindingError('');
-        try {
-            await bindUploadedFile(binding.file, binding.course);
-            setPendingBinding(undefined);
-            setMessage('上传成功，已绑定到课程草稿。');
-            return true;
-        } catch (error) {
-            setPendingBinding(binding);
-            setBindingError(String(error));
-            return false;
-        }
-    }
-
-    async function uploadFile() {
-        if (!canUpload) throw new Error('当前会话未开放资料上传');
-        if (!upload || isUploadUncertain) return;
-        const result = await uploadLibraryFile(upload, {
-            purpose,
-            title: fileTitle.trim(),
-            description: description.trim(),
-            folder_id: uploadDestination || null,
-        });
-
-        if (result['state'] !== 'confirmed') {
-            // 列表中的同名文件不能证明本次创建成功，也不能用来绑定课程。
-            setUploadUncertain(true);
-            setFileRevision((value) => value + 1);
-            setMessage('上传结果未确认，请先核对目标目录。若仍需上传，请重新选择文件。');
-            return;
-        }
-
-        const saved = result['file'];
-        const rootFolder = roots?.page?.items.find((item) => item['folder_id'] === uploadRoot);
-        navigateTo(rootFolder ? [rootFolder, ...uploadPath] : []);
-        resetUploadDraft();
-        setFileRevision((value) => value + 1);
-        setMessage('上传成功');
-        if (hasBusinessAccess && purpose === 'general' && uploadCourse) {
-            if (!(await applyBinding({ file: saved, course: uploadCourse }))) return;
-        }
-        try {
-            setDetailLocation(
-                [rootFolder, ...uploadPath]
-                    .filter(Boolean)
-                    .map((item) => item?.['name'])
-                    .join(' / ') || '资料云盘',
-            );
-            await readDetails((signal) => refreshLibraryFile(saved, signal), setDetail);
-        } catch (error) {
-            setMessage('上传成功，详情读取失败：' + String(error));
-        }
-    }
-
-    const isUploadDisabled = !upload || isUploadUncertain || upload.size > MAX_UPLOAD_BYTES || !fileTitle.trim();
-    const pageFiles = files['items'];
-    const visibleFiles = pageFiles.filter((item) => !updateDate || item['updated_at']?.slice(0, 10) === updateDate);
-
-    if (sizeOrder) {
-        visibleFiles.sort((left, right) => (left['size_bytes'] - right['size_bytes']) * (sizeOrder === 'asc' ? 1 : -1));
-    }
-
-    function openFile(file: LibraryFile) {
-        return perform(async () => {
-            await readDetails(
-                async (signal) => {
-                    const current = await readData<LibraryFile>(
-                        'library/files/' + file['file_id'],
-                        'GET',
-                        undefined,
-                        signal,
-                    );
-                    const path =
-                        current['folder_id'] === (folderId ?? null)
-                            ? trail
-                            : await readFolderPath(current['folder_id'], signal);
-
-                    return { current, path };
-                },
-                ({ current, path }) => {
-                    if (query) {
-                        navigateTo(path);
-                        needsFocus.current = true;
-                        setLocatedId(current['file_id']);
-                        return;
-                    }
-
-                    setDetailLocation(formatLocation(path));
-                    setDetail(current);
-                },
-            );
-        });
-    }
-
-    function changeSearch(value: string) {
-        setTerm(value);
-        setDetail(undefined);
-        setLocatedId(undefined);
-        setUpdateDate('');
-        setSizeOrder(undefined);
-        needsFocus.current = false;
-    }
-
     return {
-        hasBusinessAccess,
-        canManageFolders,
-        canUpload,
-        readDetails,
-        archiveOpen,
-        setArchiveOpen,
-        trail,
-        term,
-        setTerm,
-        locatedId,
-        setLocatedId,
-        detailLocation,
-        setDetailLocation,
-        sentinel,
-        locatedButton,
-        cancelFocus: () => {
-            needsFocus.current = false;
-        },
-        setFileRevision,
-        detail,
-        setDetail,
-        edit,
-        setEdit,
-        name,
-        setName,
-        target,
-        setTarget,
-        upload,
-        setUpload,
-        setUploadUncertain,
-        fileTitle,
-        setFileTitle,
-        description,
-        setDescription,
-        uploadRoot,
-        setUploadRoot,
-        uploadPath,
-        setUploadPath,
-        purpose,
-        setPurpose,
-        uploadCourse,
-        setUploadCourse,
-        pendingBinding,
-        setPendingBinding,
-        bindingError,
-        message,
-        setMessage,
-        busy,
-        form,
-        setForm,
-        sizeOrder,
-        setSizeOrder,
-        updateDate,
-        setUpdateDate,
-        folder,
-        roots,
-        activeFolder,
-        uploadDestination,
-        uploadFolders,
+        saved,
+        searchMode,
+        notice,
+        notify,
+        highlight,
+        locate,
+        foldersAllowed,
+        filesAllowed,
+        path,
+        id,
         query,
-        dirs,
-        files,
-        targetFound,
-        navigateTo,
-        perform,
+        order,
+        selection,
+        select,
+        selected,
+        toggle,
+        flip,
+        sort,
+        go,
+        search,
         refresh,
-        allowFolderChange,
-        saveFolder,
-        resetUploadDraft,
-        applyBinding,
-        uploadFile,
-        isUploadDisabled,
-        pageFiles,
-        visibleFiles,
-        openFile,
-        changeSearch,
+        refreshList() {
+            manual.current = true;
+            refresh();
+        },
+        expanded,
+        setExpanded,
+        rows,
+        visible,
+        totalPages,
+        current,
+        loading: !data,
+        failed: data?.failed,
+        folderCount: data?.folders.length ?? 0,
     };
 }
+
+// 同一页或清单内按父目录去重。仅在需要原位置时读取路径，切换列表时取消未完成的查询。
+export function useParentPaths(items?: DiskRow[]) {
+    const [paths, set] = useState<Record<string, string>>({});
+    useEffect(() => {
+        if (!items) return;
+        const controller = new AbortController();
+        const ids = new Set(items.map(parentOf));
+        for (const id of ids)
+            if (id)
+                void readFolderPath(id, controller.signal)
+                    .then((path) => {
+                        if (!controller.signal.aborted) set((old) => ({ ...old, [id]: fullPath(path) }));
+                    })
+                    .catch(() => {
+                        if (!controller.signal.aborted) set((old) => ({ ...old, [id]: '路径读取失败' }));
+                    });
+        return () => controller.abort();
+    }, [items]);
+    return (item: DiskRow) => {
+        const id = parentOf(item);
+        return id ? (paths[id] ?? '加载中…') : '全部资料';
+    };
+}
+
+export type Library = ReturnType<typeof useLibrary>;

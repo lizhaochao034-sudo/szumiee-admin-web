@@ -1,11 +1,11 @@
 /**
- * @fileoverview 路线工作区与受众弹窗的样式：工具栏、三栏看板、表单、表格与新建路线弹窗，
+ * @fileoverview 路线工作区与名单页面的样式：工具栏、三栏看板、表单、表格与新建路线弹窗，
  * 共享路线与本地演示共用。
  *
  * .learning-routes 用 container-type: inline-size 建立容器查询上下文，文件末尾的 800px 与
  * 400px 两档容器查询依次把三栏看板收成两列和单列；1080px×600px 以上的固定工作区
  * （.learning-routes--fixed）改用 flex 分配高度，保证只有课程详情正文滚动。
- * 受众与新建路线弹窗经 Portal 渲染，样式按 .lr-* 类名直接生效。
+ * 新建路线弹窗经 Portal 渲染，样式按 .lr-* 类名直接生效。
  */
 
 /* 阶段、课程和详情三列分别滚动，避免长列表把其他列挤出视口。 */
@@ -59,44 +59,56 @@
     flex-wrap: wrap;
 }
 .lr-route-switcher {
-    flex: 1 1 235px;
-    gap: 4px;
+    flex: 1 1 470px;
+    flex-wrap: wrap;
+    gap: 8px;
 }
-.lr-route-tabs {
-    display: flex;
-    gap: 4px;
-    flex: 1 1 0;
+.lr-route-current {
+    margin-inline-end: auto;
     min-width: 0;
-    overflow: auto;
-    scrollbar-width: thin;
-}
-.lr-route-tabs :is(button, .lr-new-route-tab) {
-    flex: 0 0 auto;
-    max-width: 200px;
-    min-height: 34px;
-    padding: 5px 13px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    color: #6e5d81;
+    flex: 0 1 auto;
+    max-width: min(100%, max(116px, 100% - 396px));
+    height: 32px;
+    border-radius: 8px;
+    border: 0;
+    padding: 0 12px;
+    text-align: left;
     font: inherit;
     font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--admin-action-gradient);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-.lr-route-tabs button {
     cursor: pointer;
 }
-.lr-route-tabs button:hover {
-    background: #f6f3fb;
+.lr-route-current:hover:not(:disabled) {
+    filter: brightness(0.95);
 }
-.lr-route-tabs :is(button[aria-pressed='true'], .lr-new-route-tab) {
-    background: linear-gradient(115deg, #545caa, #795495);
-    color: white;
+.lr-route-current:focus-visible {
+    outline: 2px solid var(--admin-focus);
+    outline-offset: 2px;
 }
-.lr-new-route {
-    flex: 0 0 32px;
+.lr-route-current:disabled {
+    cursor: not-allowed;
+    background: #f1eff6;
+    color: #827991;
+}
+.lr-route-choice.ant-select {
+    flex: 0 1 158px;
+    min-width: 118px;
+}
+.lr-toolbar .ant-btn {
+    height: 32px;
+    padding-inline: 10px;
+}
+.lr-tools {
+    margin-left: auto;
+}
+.lr-tools .ant-btn:has(> .anticon:only-child) {
+    width: 34px;
+    padding-inline: 0;
 }
 .lr-tools {
     gap: 6px;
@@ -197,7 +209,6 @@
     min-height: 0;
     min-width: 0;
     overflow: auto;
-    overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-gutter: stable;
     padding: 8px;
@@ -364,8 +375,8 @@
     min-width: 0;
 }
 .lr-course-extras a {
-    color: var(--lr-card-title);
-    text-decoration: underline;
+    color: #27314b;
+    text-decoration: none;
     text-underline-offset: 3px;
 }
 .lr-course-extras a:hover {
@@ -483,7 +494,6 @@
     margin-block-start: 8px;
     max-height: min(38dvh, 310px);
     overflow: auto;
-    overscroll-behavior: contain;
     scrollbar-width: thin;
     border: 1px solid #e7e0ef;
     border-radius: 8px;
@@ -539,28 +549,6 @@
     color: #8f849b;
 }
 
-/* 新增路线弹窗在窄屏复用 Ant Design 的外边距，字段保持单列。 */
-.lr-create-modal .ant-modal-container {
-    padding: 0;
-    overflow: hidden;
-    border-radius: 18px;
-}
-.lr-create-modal .ant-modal-header {
-    padding: 22px 26px;
-    margin: 0;
-    border-bottom: 1px solid #e6e4ee;
-}
-.lr-create-modal .ant-modal-title {
-    font-size: 18px;
-    color: #26324a;
-}
-.lr-create-modal .ant-modal-close {
-    inset-block-start: 19px;
-    inset-inline-end: 25px;
-}
-.lr-create-modal .ant-modal-body {
-    padding: 24px 26px;
-}
 .lr-create-fields {
     display: grid;
     gap: 16px;
@@ -570,10 +558,6 @@
     gap: 7px;
     min-width: 0;
 }
-.lr-create-fields .ant-input:not(textarea),
-.lr-create-fields .ant-select {
-    min-height: 40px;
-}
 .lr-create-fields .ant-select {
     width: 100%;
 }
@@ -581,82 +565,9 @@
     min-height: 100px;
 }
 .lr-create-error {
-    color: #bd2636;
+    color: var(--admin-danger);
     margin-top: -12px;
 }
-.lr-create-modal .ant-modal-footer {
-    padding: 16px 26px;
-    margin: 0;
-    background: #faf9fc;
-    border-top: 1px solid #e6e4ee;
-}
-.lr-create-modal .ant-modal-footer .ant-btn {
-    min-height: 38px;
-}
-.lr-create-modal .ant-modal-footer .ant-btn-primary {
-    background: var(--admin-action-gradient);
-}
-
-.lr-recipient-modal .ant-modal-container {
-    display: flex;
-    max-height: calc(100dvh - 40px);
-    flex-direction: column;
-    overflow: hidden;
-    border-radius: 10px;
-}
-.lr-recipient-modal .ant-modal-header,
-.lr-recipient-modal .ant-modal-footer {
-    flex: none;
-    padding: 16px 22px;
-    margin: 0;
-}
-.lr-recipient-modal .ant-modal-header {
-    border-bottom: 1px solid #e8e5ef;
-}
-.lr-recipient-modal .ant-modal-footer {
-    border-top: 1px solid #e8e5ef;
-    background: #faf9fc;
-}
-.lr-recipient-modal .ant-modal-body {
-    min-height: 0;
-    overflow: auto;
-    padding: 18px 22px;
-}
-.lr-recipient-filters {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(130px, 1fr)) auto;
-    align-items: end;
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid #ece8f2;
-    border-radius: 8px;
-    background: #faf9fc;
-}
-.lr-recipient-filters label {
-    display: grid;
-    min-width: 0;
-    gap: 5px;
-    color: #667085;
-    font-size: 12px;
-}
-.lr-recipient-filters .ant-select {
-    width: 100%;
-}
-@media (max-width: 760px) {
-    .lr-recipient-modal {
-        max-width: calc(100vw - 20px);
-        margin-inline: auto;
-    }
-    .lr-recipient-modal .ant-modal-header,
-    .lr-recipient-modal .ant-modal-body,
-    .lr-recipient-modal .ant-modal-footer {
-        padding-inline: 14px;
-    }
-    .lr-recipient-filters {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
 /* 宽屏工作区按实际工具栏和提示内容分配看板空间，课程详情正文独立滚动。 */
 @media (min-width: 1080px) and (min-height: 600px) {
     .learning-routes--fixed {
@@ -690,141 +601,241 @@
     }
 }
 
-.lr-course-detail-link.ant-btn {
+@media (max-width: 1079px), (max-height: 599px) {
+    .learning-routes:not(.lr-preview) > .lr-board > .lr-panel {
+        height: auto;
+        & > .lr-scroll {
+            max-height: none;
+            overflow: visible;
+        }
+    }
+}
+
+/* 名单使用后台正文滚动。保留看板实例，返回时仍停在原路线和草稿。 */
+.lr-members-open > :not(.lr-members-page) {
+    display: none;
+}
+.lr-route-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.lr-route-option > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.learning-routes[hidden] {
+    display: none;
+}
+.lr-route-choice.ant-select {
+    flex: 0 1 224px;
+}
+.lr-route-current {
+    max-width: min(100%, max(116px, 100% - 450px));
+    font-weight: 500;
+    padding-inline: 14px;
+}
+.lr-toolbar .ant-btn {
+    height: 32px;
+    padding-inline: 12px;
+}
+.lr-toolbar .lr-operations {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+.lr-tools .ant-btn-primary,
+.lr-toolbar .lr-open-members {
+    font-weight: 500;
+}
+.lr-tools .lr-open-members {
+    font-weight: 600;
+}
+.lr-tools button[aria-label] {
+    white-space: nowrap;
+}
+.lr-route-switcher {
+    gap: 10px;
+    flex-basis: 496px;
+}
+.lr-board .lr-choices {
+    grid-template-columns: minmax(0, 1fr);
+}
+.lr-board .lr-choices .ant-btn {
+    height: 66px;
+    min-width: 0;
+}
+.lr-board .lr-choices .ant-btn > span {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+.lr-stage-edit,
+.lr-board .lr-course-additions {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--lr-line);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+.lr-board .lr-stage-edit {
+    gap: 13px;
+}
+.lr-board .lr-stage-edit label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+.lr-board .lr-course-additions {
+    gap: 9px;
+}
+.lr-board :is(.lr-stage-edit, .lr-course-additions) .ant-btn {
+    width: 100%;
+    height: 36px;
+    padding: 0 4px;
+    font-size: 14px;
+    min-width: 0;
+}
+.lr-stage-edit .ant-select {
+    width: 100%;
+}
+.lr-panel .lr-detail-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.lr-detail-head .lr-course-detail-link.ant-btn {
+    max-width: 100%;
     height: auto;
     padding: 0;
+    border: none;
+    background: transparent;
     font: inherit;
     white-space: normal;
     text-align: left;
-    text-decoration: underline;
+    color: #27314b;
+    text-decoration: none;
     text-underline-offset: 3px;
 }
-
-.lr-quick {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 4px;
+.lr-detail-head > button:not([data-admin-back]) {
+    min-width: 84px;
+    height: 34px;
+    padding-inline: 13px;
+}
+.lr-detail-head .lr-course-detail-link.ant-btn:is(:hover, :focus-visible) {
+    color: var(--admin-focus);
+    text-decoration: underline;
+}
+.lr-detail-head > div {
     min-width: 0;
-    flex: 1;
-    overflow: hidden;
 }
-.lr-quick .lr-route-tabs {
-    overflow: hidden;
+.lr-detail-head .lr-course-detail-link.ant-btn > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
-.lr-quick .lr-route-tabs :is(button, .lr-new-route-tab) {
-    max-width: min(200px, 100%);
+.lr-course-detail .lr-course-extras {
+    min-width: 0;
 }
-.lr-quick .lr-measure {
-    position: absolute;
-    visibility: hidden;
-    width: max-content;
-    pointer-events: none;
+.lr-reserved {
+    font-size: 12px;
+    color: var(--lr-muted);
+    margin: 0;
 }
-.lr-quick .lr-measure .lr-new-route-tab {
-    max-width: 200px;
+@container (max-width: 970px) {
+    .lr-route-choice.ant-select {
+        flex: 1 1 140px;
+    }
+    .lr-route-switcher {
+        flex-basis: 420px;
+    }
+    .lr-route-current {
+        max-width: 190px;
+    }
+    .lr-toolbar .ant-btn {
+        padding-inline: 9px;
+    }
 }
-.lr-quick .ant-select {
-    max-width: 55%;
+@container (max-width: 670px) {
+    .lr-route-switcher {
+        flex-basis: 100%;
+    }
+    .lr-tools {
+        margin-left: 0;
+    }
+    .lr-route-current {
+        max-width: 100%;
+    }
+    .lr-route-choice.ant-select {
+        max-width: 100%;
+    }
+}
+.lr-toolbar .lr-operations button.ant-btn {
+    gap: 6px;
+}
+.lr-toolbar .lr-route-choice .ant-select-placeholder {
+    color: #324058;
+}
+.lr-toolbar .lr-open-members:not(:disabled),
+.lr-toolbar [data-learning-primary]:not(:disabled) {
+    box-shadow: none;
+}
+.lr-course-extras .ant-empty.ant-empty-normal {
+    margin: 12px auto;
+}
+.lr-course-detail .course-resources {
+    padding-block: 15px;
+}
+.lr-toolbar .lr-route-current {
+    padding-inline: 14px;
 }
 
-body .lr-more-popup .ant-dropdown-menu {
-    width: 156px;
+.lr-course-extras .ant-empty.ant-empty-normal .ant-empty-image {
+    height: 36px;
+    margin: 0 0 5px;
+}
+.lr-toolbar .lr-operations .ant-btn-primary:not(:disabled) {
+    box-shadow: none;
+}
+
+.lr-confirm-summary {
     display: grid;
-    gap: 4px;
-    padding: 6px;
-    border: 1px solid #e7dff3;
-    border-radius: 12px;
-}
-body .lr-more-popup .ant-dropdown-menu .ant-dropdown-menu-item {
-    border: 1px solid #e7dff3;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 14px 0;
     text-align: center;
-    border-radius: 8px;
-    min-height: 34px;
 }
-body .lr-more-popup .ant-dropdown-menu .admin-remove-menu:not(.ant-dropdown-menu-item-disabled) {
-    background: #fff3f3;
-    border-color: #f5ced0;
-    color: #b4242d;
+.lr-confirm-summary > div {
+    padding: 10px 4px;
+    border-radius: 10px;
+    background: #f8f7fb;
+    overflow-wrap: anywhere;
 }
-body .lr-more-popup .ant-dropdown-menu .admin-remove-menu:not(.ant-dropdown-menu-item-disabled):hover {
-    background: #fce2e4;
+.lr-confirm-summary dt {
+    font-size: 13px;
+    line-height: 22px;
+    color: #706a8a;
 }
-.lr-info-form,
-.lr-info-form label,
-.lr-workflow label:not(.ant-checkbox-wrapper) {
+.lr-confirm-summary dd {
+    margin: 4px 0 0;
+    font-weight: 650;
+    font-size: 15px;
+    line-height: 24px;
+    color: #46315f;
+}
+.lr-archive-reason {
     display: grid;
     gap: 8px;
-    min-width: 0;
+    padding-bottom: 12px;
 }
-.lr-info-form {
-    gap: 16px;
+.lr-archive-reason textarea.ant-input {
+    min-height: 66px;
 }
-.lr-workflow .ant-modal-body > strong {
-    overflow-wrap: anywhere;
-}
-.lr-trial {
-    border: 0;
-    background: none;
-    padding: 0 0 12px;
-    color: #674495;
-    cursor: pointer;
-    font: inherit;
-}
-.lr-check-fields fieldset {
-    min-width: 0;
-    border: 1px solid #e7dff3;
-    border-radius: 10px;
-    margin: 14px 0;
-    padding: 14px;
-}
-.lr-check-fields section {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-    gap: 12px;
-    align-items: center;
-    margin-bottom: 12px;
-}
-.lr-match-table {
-    overflow: auto;
-    max-height: 55dvh;
-}
-.lr-match-table table {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: collapse;
-}
-.lr-match-table :is(th, td) {
-    text-align: left;
-    padding: 10px 14px;
-    border-bottom: 1px solid #ebe5f4;
-    overflow-wrap: anywhere;
-}
-.lr-match-table th {
-    position: sticky;
-    top: 0;
-    background: #faf8fd;
-    color: #59536b;
-}
-.lr-match-table small {
-    display: block;
-    color: #726984;
-}
-.lr-reason label {
-    margin: 12px 0;
-}
-
-body .ant-modal .lr-info-apply:not(:disabled),
-body .lr-workflow .ant-btn-primary:not(.admin-remove-solid):not(:disabled) {
-    background: linear-gradient(110deg, #395ba2, #764a96);
-    border: 0;
-    color: white;
-}
-body .lr-workflow .lr-feedback:not(:disabled) {
-    background: #f4effb;
-    color: #624294;
-    border-color: #ede5f8;
-}
-.lr-workflow .ant-modal-body > p {
-    margin: 8px 0 12px;
+@media (max-width: 510px) {
+    .lr-confirm-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }

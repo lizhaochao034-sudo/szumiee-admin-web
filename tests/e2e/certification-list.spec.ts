@@ -160,6 +160,9 @@ test('认定列表按契约筛选，并从获证记录打开对应的证书', as
     await filter('审核结果').click();
     await choose('审核结果', '部长已通过');
     await choose('审核阶段', '后台终审');
+    // 双条件面板允许连续选择，收起后再操作其上方的工具栏。
+    await filter('审核结果').click();
+    await expect(page.getByRole('combobox', { name: '审核阶段筛选' })).toBeHidden();
     await expect(list.getByText('待管理员终审')).toBeVisible();
     expect(
         requests.some(

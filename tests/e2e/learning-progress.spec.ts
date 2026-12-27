@@ -53,7 +53,7 @@ test('名单搜索、版本隔离、学员详情刷新和返回', async ({ page 
     await expect(page.getByText('旧版入门练习')).toBeVisible();
     await page.getByRole('button', { name: '学习之星' }).click();
     await expect(page.getByRole('dialog', { name: '学习之星' })).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).last().click();
 });
 
 test('课程确认仅在当前样例生效，个人导出只包含当前学员', async ({ page }) => {
