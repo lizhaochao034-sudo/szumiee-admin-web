@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { AdminModal } from '../../shared/AdminModal';
 import { useAdminConfirm } from '../../shared/useAdminConfirm';
 import { useLocalDraft } from '../../shared/AdminDraftScope';
+import { chapterHeading } from './courseEditorModel';
 import { sharedCourseLimits } from '../learning-data/sharedCourseRepository';
 import { blankChapter, type DraftChapter } from './courseDraftRows';
 import ManageChapters from './ManageChapters';
@@ -127,7 +128,7 @@ export default function CourseDraftChapters({ chapters, change, disabled, open, 
                                 onClick={(e) => open(ch.key, e.currentTarget)}
                             >
                                 <span>{i + 1}</span>
-                                <strong>{ch.name || '未命名章节'}</strong>
+                                <strong>{chapterHeading(ch.name)}</strong>
                                 <small>{ch.tasks.length} 项任务</small>
                                 <RightOutlined aria-hidden />
                             </button>

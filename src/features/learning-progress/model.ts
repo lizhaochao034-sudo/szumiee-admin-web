@@ -59,6 +59,7 @@ export type StudentSummary = {
 export type StudentRosterRow = StudentSummary & {
     avatarUrl?: string;
     currentCourse?: string;
+    currentCourseId?: string;
     tutor?: string;
     engineerLevel?: string;
 };

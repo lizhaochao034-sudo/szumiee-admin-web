@@ -5,7 +5,7 @@ import { AdminModal } from '../../shared/AdminModal';
 import { useLocalDraft } from '../../shared/AdminDraftScope';
 import { useAdminConfirm } from '../../shared/useAdminConfirm';
 import { readCourseWorkbook, type WorkbookChapter } from './courseWorkbook';
-import { preflightCourseExcel, type CourseImportMode } from './courseExcelImport';
+import { courseImportChanges, preflightCourseExcel, type CourseImportMode } from './courseExcelImport';
 import { countTasks, type DraftChapter } from './courseDraftRows';
 
 type Props = {
@@ -14,6 +14,22 @@ type Props = {
     onApply: (rows: WorkbookChapter[], mode: CourseImportMode) => void;
     onClose: () => void;
 };
+
+// 预检同时比较两种方式，最终确认只展示所选方式的影响。
+function changesText(chapters: DraftChapter[], rows: WorkbookChapter[], mode: CourseImportMode) {
+    const { added, kept, changed, removed } = courseImportChanges(chapters, rows, mode);
+    return mode === 'append'
+        ? '追加将新增 ' + added + ' 项任务，保留现有章节。'
+        : '替换时新增 ' +
+              added +
+              ' 项、沿用 ' +
+              kept +
+              ' 项、修改性质 ' +
+              changed +
+              ' 项、移除 ' +
+              removed +
+              ' 项任务。';
+}
 
 // 读取单课工作簿，校验、预览并确认替换草稿中的章节。
 export default function CourseExcelImport({ courseName, chapters, onApply, onClose }: Props) {
@@ -110,7 +126,15 @@ export default function CourseExcelImport({ courseName, chapters, onApply, onClo
             replace &&
             !(await ask('替换当前课程章节？', '确认替换', {
                 content:
-                    chapters.length + ' 章 · ' + original + ' 项任务将替换为 ' + total + ' 章 · ' + tasks + ' 项任务。',
+                    chapters.length +
+                    ' 章 · ' +
+                    original +
+                    ' 项任务将替换为 ' +
+                    total +
+                    ' 章 · ' +
+                    tasks +
+                    ' 项任务。' +
+                    changesText(chapters, result.ordered, mode),
             }))
         )
             return;
@@ -186,6 +210,10 @@ export default function CourseExcelImport({ courseName, chapters, onApply, onClo
                             下载模板
                         </Button>
                     </div>
+                    <p className="ce-import-hint">
+                        任务名前可加【必做】或【选做】，兼容【必修】【选修】和英文方括号。每行一项，默认必做、30
+                        分钟，可调整。
+                    </p>
                     <button
                         ref={drop}
                         className="ce-drop"
@@ -226,9 +254,13 @@ export default function CourseExcelImport({ courseName, chapters, onApply, onClo
                         </span>
                     </div>
                     {ready ? (
-                        <strong role="status" className="ce-import-success">
-                            预检通过
-                        </strong>
+                        <div>
+                            <strong role="status" className="ce-import-success">
+                                预检通过
+                            </strong>
+                            <div>{changesText(chapters, result.ordered, 'append')}</div>
+                            {!!chapters.length && <div>{changesText(chapters, result.ordered, 'replace')}</div>}
+                        </div>
                     ) : (
                         <div role="alert" className="ce-import-error">
                             {result.errors.map((text, i) => (
@@ -274,6 +306,7 @@ export default function CourseExcelImport({ courseName, chapters, onApply, onClo
                     <div className="ce-import-current">
                         导入后共 {total} 章 · {tasks} 项任务
                     </div>
+                    <div role="status">{changesText(chapters, result.ordered, mode)}</div>
                     {overflow && (
                         <div role="alert" className="ce-import-error">
                             {total > 100 && !replace
@@ -283,8 +316,8 @@ export default function CourseExcelImport({ courseName, chapters, onApply, onClo
                     )}
                     {replace && (
                         <div className="ce-import-error">
-                            仅保留同位置同名章节和任务的附加信息。将移除 {removed.length} 个原章节及其 {refs}{' '}
-                            项资料关联。保存课程后生效。
+                            同位置同名保留原记录与时长。带标记更新任务性质，未标记沿用原值。将移除 {removed.length}{' '}
+                            个原章节及其 {refs} 项资料关联。保存课程后生效。
                         </div>
                     )}
                 </>

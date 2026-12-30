@@ -1,8 +1,9 @@
 // 资料管理 V7。页面只维护文件和目录，课程引用由对应业务模块管理。
 import { useRef, useState, useEffect } from 'react';
-import { App, Button, Checkbox, Empty } from 'antd';
+import { App, Button, Checkbox, Dropdown, Empty, Space } from 'antd';
 import {
     DeleteOutlined,
+    EllipsisOutlined,
     FolderOpenFilled,
     ArrowLeftOutlined,
     PlusOutlined,
@@ -10,6 +11,7 @@ import {
     RightOutlined,
     UploadOutlined,
 } from '@ant-design/icons';
+import { useSearchParams } from 'react-router';
 import { AdminSearchInput } from '../../shared/AdminSearchInput';
 import { Pagination } from '../../shared/Pagination';
 import { useLibrary, useParentPaths, type Library } from './library/useLibrary';
@@ -24,7 +26,7 @@ import { RecyclePage } from './library/RecyclePage';
 import { type RecycleService, summarize } from './library/recycle';
 import './library-page.css';
 
-type Action = 'folder' | 'upload' | 'edit' | 'view' | 'move' | 'delete' | 'bin';
+type Action = 'folder' | 'upload' | 'edit' | 'view' | 'move' | 'delete';
 type Dialog = { action: Action; items: DiskRow[] };
 type Open = (action: Action, items?: DiskRow[]) => void;
 
@@ -34,15 +36,25 @@ function Trail({ library: m }: { library: Library }) {
         <nav className="zl-trail" aria-label="资料目录">
             {all.map((f, i) => {
                 const last = i === all.length - 1;
-                const hidden = all.length > 4 && !m.expanded && i > 0 && i < all.length - 2;
+                const hidden = all.length > 4 && i > 0 && i < all.length - 2;
                 if (hidden && i !== 1) return null;
                 return (
                     <span key={f.folder_id}>
                         {i > 0 && <RightOutlined aria-hidden="true" />}
                         {hidden ? (
-                            <button aria-label="展开路径" onClick={() => m.setExpanded(true)}>
-                                …
-                            </button>
+                            <Dropdown
+                                menu={{
+                                    items: all.slice(1, -2).map((folder, index) => ({
+                                        key: folder.folder_id,
+                                        label: folder.name,
+                                        onClick: () => m.go(m.path.slice(0, index + 1)),
+                                    })),
+                                }}
+                            >
+                                <button aria-label="展开路径" aria-haspopup="menu">
+                                    <EllipsisOutlined />
+                                </button>
+                            </Dropdown>
                         ) : last ? (
                             <strong>{f.name}</strong>
                         ) : (
@@ -58,6 +70,29 @@ function Trail({ library: m }: { library: Library }) {
 function Sorter({ library: m, field, label }: { library: Library; field: Order['field']; label: string }) {
     const dir = m.order?.field === field ? m.order.direction : 0;
     return <SortHeader label={label} direction={dir} onSort={() => m.sort(field)} />;
+}
+
+function CreateActions({ library: m, open, compact }: { library: Library; open: Open; compact?: boolean }) {
+    return (
+        <>
+            <Button
+                icon={compact ? undefined : <PlusOutlined />}
+                disabled={!m.foldersAllowed}
+                onClick={() => open('folder')}
+            >
+                新建文件夹
+            </Button>
+            <Button
+                type="primary"
+                className="admin-primary-gradient"
+                disabled={!m.filesAllowed}
+                icon={<UploadOutlined />}
+                onClick={() => open('upload')}
+            >
+                上传文件
+            </Button>
+        </>
+    );
 }
 
 function Toolbar({ library: m, open, clear }: { library: Library; open: Open; clear: () => void }) {
@@ -79,24 +114,31 @@ function Toolbar({ library: m, open, clear }: { library: Library; open: Open; cl
                             返回上一级
                         </Button>
                     )}
-                    <Button icon={<ReloadOutlined />} onClick={m.refreshList}>
+                    <Button
+                        icon={<ReloadOutlined spin={m.refreshing} />}
+                        disabled={m.loading}
+                        aria-busy={m.refreshing}
+                        onClick={m.refreshList}
+                    >
                         刷新
                     </Button>
-                    <Button icon={<PlusOutlined />} disabled={!m.foldersAllowed} onClick={() => open('folder')}>
-                        新建文件夹
-                    </Button>
-                    <Button
-                        type="primary"
-                        className="admin-primary-gradient"
-                        disabled={!m.filesAllowed}
-                        icon={<UploadOutlined />}
-                        onClick={() => open('upload')}
-                    >
-                        上传文件
-                    </Button>
+                    <CreateActions library={m} open={open} />
                 </div>
-                <div className="zl-actions zl-batch" inert={!count} aria-hidden={!count}>
-                    <b title={dirs + ' 个文件夹，' + (count - dirs) + ' 份文件'}>已选 {count} 项</b>
+                <div
+                    className="zl-actions zl-batch"
+                    role="group"
+                    aria-label="批量操作"
+                    inert={!count}
+                    aria-hidden={!count}
+                >
+                    <strong
+                        role="status"
+                        aria-live="polite"
+                        aria-atomic="true"
+                        title={dirs + ' 个文件夹，' + (count - dirs) + ' 份文件'}
+                    >
+                        已选 {count} 项
+                    </strong>
                     <Button onClick={clear}>清除勾选</Button>
                     <Button icon={<FolderOpenFilled />} disabled={blocked} onClick={() => open('move', m.selected)}>
                         移动到
@@ -190,20 +232,43 @@ function ItemRow({
 export function LibraryPage({ service }: { service?: RecycleService } = {}) {
     const [trashCount, setTrashCount] = useState<number>();
     const [deletionResult, feedback] = useState('');
-    const m = useLibrary();
+    const [receipt, report] = useState<Receipt>();
+    const m = useLibrary(() => report(undefined));
     const locationOf = useParentPaths(m.searchMode ? m.visible : undefined);
     const { message } = App.useApp();
     const scope = useRef<HTMLElement>(null);
-    const [receipt, report] = useState<Receipt>();
+
     const [dialog, setDialog] = useState<Dialog>();
     const [deletion, confirmDelete] = useState<PendingDeletion>();
     const open: Open = (action, items = []) => {
         feedback('');
-        report(undefined);
         if (action === 'delete') confirmDelete({ items, dirty: false, batch: items === m.selected });
         else setDialog({ action, items });
     };
-    const inBin = dialog?.action === 'bin';
+    // 与顶栏使用同一个视图参数，往返不丢失当前目录、排序和查询。
+    const [params, setParams] = useSearchParams();
+    const inBin = params.get('view') === 'recycle';
+    const binTrigger = useRef<HTMLButtonElement>(null);
+    const wasInBin = useRef(inBin);
+    useEffect(() => {
+        if (wasInBin.current && !inBin) binTrigger.current?.focus();
+        wasInBin.current = inBin;
+    }, [inBin]);
+
+    function switchBin(enter: boolean) {
+        const next = new URLSearchParams(params);
+        if (enter) {
+            m.select([]);
+            feedback('');
+            report(undefined);
+            next.set('view', 'recycle');
+        } else {
+            next.delete('view');
+            m.refresh();
+        }
+        setParams(next, { replace: true });
+    }
+
     useEffect(() => {
         if (!service || inBin) return;
         const ctrl = new AbortController();
@@ -217,16 +282,7 @@ export function LibraryPage({ service }: { service?: RecycleService } = {}) {
             });
         return () => ctrl.abort();
     }, [service, inBin, deletionResult]);
-    if (inBin)
-        return (
-            <RecyclePage
-                service={service}
-                back={() => {
-                    setDialog(undefined);
-                    m.refresh();
-                }}
-            />
-        );
+    if (inBin) return <RecyclePage service={service} back={() => switchBin(false)} />;
     const count = m.selected.length;
     const total = m.rows.length;
     const empty = m.failed ? '资料加载失败' : m.query.trim() ? '未找到相关文件' : m.id ? '当前文件夹为空' : '暂无资料';
@@ -237,7 +293,7 @@ export function LibraryPage({ service }: { service?: RecycleService } = {}) {
                     <small>KNOWLEDGE LIBRARY</small>
                     <h1>资料管理</h1>
                 </div>
-                <Button icon={<DeleteOutlined />} onClick={() => open('bin')}>
+                <Button ref={binTrigger} icon={<DeleteOutlined />} onClick={() => switchBin(true)}>
                     回收站
                     <span className="zl-badge" title={trashCount == null ? '回收站数量待接入' : undefined}>
                         {trashCount ?? '—'}
@@ -277,13 +333,7 @@ export function LibraryPage({ service }: { service?: RecycleService } = {}) {
                         {receipt.success > 0 && (
                             <div>
                                 <span>已移动至 {['全部资料', ...receipt.target.map((x) => x.name)].join(' / ')}</span>
-                                <Button
-                                    type="link"
-                                    onClick={() => {
-                                        m.go(receipt.target);
-                                        report(undefined);
-                                    }}
-                                >
+                                <Button type="link" onClick={() => m.go(receipt.target)}>
                                     查看目标目录
                                 </Button>
                             </div>
@@ -295,54 +345,67 @@ export function LibraryPage({ service }: { service?: RecycleService } = {}) {
                 )}
                 {m.notice && <p role="alert">{m.notice}</p>}
                 <div className="zl-scroll">
-                    <table aria-label="资料列表">
-                        <colgroup>
-                            {['44px', 'auto', '15%', '15%', '14%', '9%', m.searchMode ? '150px' : '130px'].map(
-                                (width, i) => (
-                                    <col key={i} style={{ width }} />
-                                ),
-                            )}
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th>
-                                    <Checkbox
-                                        aria-label="全选当前页"
-                                        disabled={!m.visible.length}
-                                        checked={!!count && count === m.visible.length}
-                                        indeterminate={count > 0 && count < m.visible.length}
-                                        onChange={(event) => m.select(event.target.checked ? m.visible.map(keyOf) : [])}
+                    {!m.failed && (
+                        <table aria-label="资料列表">
+                            <colgroup>
+                                {['44px', 'auto', '15%', '15%', '14%', '9%', m.searchMode ? '150px' : '130px'].map(
+                                    (width, i) => (
+                                        <col key={i} style={{ width }} />
+                                    ),
+                                )}
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th>
+                                        <Checkbox
+                                            aria-label="全选当前页"
+                                            disabled={!m.visible.length}
+                                            checked={!!count && count === m.visible.length}
+                                            indeterminate={count > 0 && count < m.visible.length}
+                                            onChange={(event) =>
+                                                m.select(event.target.checked ? m.visible.map(keyOf) : [])
+                                            }
+                                        />
+                                    </th>
+                                    <th>名称</th>
+                                    <th>所属学习路线</th>
+                                    <th>关联课程</th>
+                                    <Sorter library={m} field="updated_at" label="更新日期" />
+                                    <Sorter library={m} field="size_bytes" label="大小" />
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {m.visible.map((item) => (
+                                    <ItemRow
+                                        key={keyOf(item)}
+                                        item={item}
+                                        library={m}
+                                        open={open}
+                                        location={m.searchMode ? locationOf(item) : undefined}
                                     />
-                                </th>
-                                <th>名称</th>
-                                <th>所属学习路线</th>
-                                <th>关联课程</th>
-                                <Sorter library={m} field="updated_at" label="更新日期" />
-                                <Sorter library={m} field="size_bytes" label="大小" />
-                                <th>操作</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {m.visible.map((item) => (
-                                <ItemRow
-                                    key={keyOf(item)}
-                                    item={item}
-                                    library={m}
-                                    open={open}
-                                    location={m.searchMode ? locationOf(item) : undefined}
-                                />
-                            ))}
-                        </tbody>
-                    </table>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
                     {!m.visible.length && (
                         <div className="zl-empty" role="status">
-                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={m.loading ? '加载中…' : empty}>
-                                {!m.loading &&
+                            <Empty
+                                image={m.failed ? Empty.PRESENTED_IMAGE_DEFAULT : Empty.PRESENTED_IMAGE_SIMPLE}
+                                description={m.loading && !m.refreshing ? '加载中…' : empty}
+                            >
+                                {(!m.loading || m.refreshing) &&
                                     (m.failed ? (
-                                        <Button onClick={m.refresh}>重试</Button>
+                                        <Button disabled={m.loading} onClick={m.refreshList}>
+                                            重试
+                                        </Button>
                                     ) : m.searchMode ? (
                                         <Button onClick={() => m.search('')}>清空搜索</Button>
-                                    ) : null)}
+                                    ) : (
+                                        <Space wrap>
+                                            <CreateActions library={m} open={open} compact />
+                                        </Space>
+                                    ))}
                             </Empty>
                         </div>
                     )}
@@ -379,6 +442,7 @@ export function LibraryPage({ service }: { service?: RecycleService } = {}) {
                     canWrite={m.filesAllowed}
                     close={() => setDialog(undefined)}
                     changed={m.refresh}
+                    relocated={m.saved}
                     remove={(file, dirty) => confirmDelete({ items: [file], dirty, batch: false })}
                 />
             )}
@@ -412,6 +476,7 @@ export function LibraryPage({ service }: { service?: RecycleService } = {}) {
                                     .join('、'),
                         );
                         if (completed.length) {
+                            report(undefined);
                             setDialog(undefined);
                             m.refresh();
                         }

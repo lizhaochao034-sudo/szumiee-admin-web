@@ -1,5 +1,6 @@
 // 维护阶段与课程选择、草稿编排和离开保护，沿用原状态顺序。
 import { useAdminConfirm } from '../../../shared/useAdminConfirm';
+import { clearPrerequisites, prerequisites } from '../../learning-data/routeDraftRelations';
 import { STAGE_LEVELS } from '../../learning-data/types';
 import { useEffect, useImperativeHandle, useLayoutEffect, useState } from 'react';
 import type { CourseContent, CourseRef, Stage, StageLevel } from '../../learning-data/types';
@@ -10,12 +11,7 @@ import {
     type ArrangementFields,
     type ArrangementTransform,
 } from '../course-arrangement';
-import {
-    type GuardAction,
-    keepArrangement,
-    type ArrangementProps,
-    clearPrerequisites,
-} from '../arrangement/arrangementModel';
+import { type GuardAction, keepArrangement, type ArrangementProps } from '../arrangement/arrangementModel';
 
 // 维护阶段与课程选择、草稿编排和离开保护，沿用原状态顺序。
 export function useRouteArrangement({
@@ -111,10 +107,10 @@ export function useRouteArrangement({
             ? {
                   stageId: stage.stage_id,
                   order: String(selectedIndex + 1),
-                  prerequisiteId: selected.prerequisite_id,
+                  prerequisiteIds: prerequisites(selected),
               }
             : null;
-    // 三项字段都与草稿不同才算待应用调整，guard 依赖这个判断决定是否拦截。
+    // 任一字段与草稿不同才算待应用调整，guard 依赖这个判断决定是否拦截。
     const fields = pendingFields ?? baseFields;
     const pending = Boolean(
         edit &&
@@ -122,7 +118,7 @@ export function useRouteArrangement({
         baseFields &&
         (fields.stageId !== baseFields.stageId ||
             fields.order !== baseFields.order ||
-            fields.prerequisiteId !== baseFields.prerequisiteId),
+            JSON.stringify(fields.prerequisiteIds) !== JSON.stringify(baseFields.prerequisiteIds)),
     );
     // 位置上限随目标阶段变化：换阶段时先按目标阶段重算，再允许输入。
     const destination = stages.find((item) => item.stage_id === fields?.stageId);
@@ -134,11 +130,11 @@ export function useRouteArrangement({
     const issue = result && 'error' in result ? result.error : null;
     // 已选前置不在候选中（例如顺序被调后）时标红，但保留原值让用户看到冲突项。
     const invalidSelection =
-        fields?.prerequisiteId != null && !candidates.some((item) => item.course_id === fields.prerequisiteId);
+        fields?.prerequisiteIds.some((id) => !candidates.some((item) => item.course_id === id)) ?? false;
     // 删除弹窗需要预先列出会被清空前置关系的课程，确认后再执行删除。
     const deleteTarget = references.find((item) => item.course_id === deleteId);
     const deleteDependents = deleteTarget
-        ? references.filter((item) => item !== deleteTarget && item.prerequisite_id === deleteId)
+        ? references.filter((item) => item !== deleteTarget && prerequisites(item).includes(deleteId!))
         : [];
     /**
      * 查找路线内引用的课程名称。
@@ -157,7 +153,7 @@ export function useRouteArrangement({
             : issue === 'order'
               ? '请输入 1 到 ' + maxOrder + ' 之间的整数。'
               : issue === 'prerequisite'
-                ? '前置课程必须排在当前课程之前。'
+                ? '前置课程必须属于同一阶段并排在当前课之前，不可重复。'
                 : result && 'ids' in result
                   ? '此位置会使以下课程的前置关系失效：' + result.ids.map(courseName).join('、') + '。请调整顺序。'
                   : null;
@@ -311,11 +307,15 @@ export function useRouteArrangement({
     async function removeStage(transform: ArrangementTransform) {
         const target = transform(content).stages.find((item) => item.stage_id === stage?.stage_id);
         if (!target) return;
+        const removedIds = new Set(target.courses.map((item) => item.course_id));
+        const affected = transform(content)
+            .stages.flatMap((item) => item.courses)
+            .filter((ref) => !removedIds.has(ref.course_id) && prerequisites(ref).some((id) => removedIds.has(id)));
         const message = target.courses.length
-            ? '阶段内的课程引用也将移除，其他课程指向这些引用的前置关系将清空。'
+            ? '将移除阶段内的课程引用，课程原件保留。' +
+              (affected.length ? '以下课程将解除对本阶段的依赖：' + affected.map(displayName).join('、') : '')
             : '确定移除该阶段？';
         if (!(await confirmAction('移除' + target.level + '阶段？', '确认移除', { content: message }))) return;
-        const removedIds = new Set(target.courses.map((item) => item.course_id));
         edit?.((value) => ({
             ...value,
             stages: clearPrerequisites(
@@ -365,7 +365,7 @@ export function useRouteArrangement({
         guard((transform) => {
             const changed = transform(content)
                 .stages.flatMap((stage) => stage.courses)
-                .filter((item) => item.course_id !== id && item.prerequisite_id === id);
+                .filter((item) => item.course_id !== id && prerequisites(item).includes(id));
             const confirmed = new Set(deleteDependents.map((item) => item.course_id));
             // 若应用调整后依赖列表改变，先展示新列表再要求确认。
             if (changed.length !== confirmed.size || changed.some((item) => !confirmed.has(item.course_id)))

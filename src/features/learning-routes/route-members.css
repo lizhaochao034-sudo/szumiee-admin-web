@@ -49,9 +49,14 @@
     color: #745399;
     font-size: 12px;
     border-radius: 5px;
-    display: inline-block;
-    padding: 4px 7px;
-    line-height: 16px;
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--admin-tag-width);
+    min-height: var(--admin-tag-height);
+    padding: 3px 4px;
+    line-height: 18px;
     margin: 2px;
 }
 .rm-switch {
@@ -63,9 +68,9 @@
 }
 .rm-switch button.ant-btn {
     border: none;
-    border-radius: 7px;
+    border-radius: var(--admin-control-radius);
     box-shadow: none;
-    height: 32px;
+    height: var(--admin-control-height);
     padding: 0 10px;
     font-weight: 400;
 }
@@ -75,7 +80,7 @@
 }
 .rm-switch.rm-origin button.ant-btn {
     padding-inline: 17px;
-    height: 36px;
+    height: var(--admin-control-height);
     font-weight: 400;
 }
 .rm-card,
@@ -315,4 +320,12 @@
         position: static;
         margin-right: 0;
     }
+}
+
+.lr-members-page :is(.rm-toolbar, .rm-footer) .ant-btn:not(.ant-btn-link, .ant-btn-icon-only) {
+    height: var(--admin-control-height);
+    border-radius: var(--admin-control-radius);
+    line-height: 22px;
+    font-size: 14px;
+    padding-block: 0;
 }

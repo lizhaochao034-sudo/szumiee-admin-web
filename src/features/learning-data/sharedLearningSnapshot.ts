@@ -6,6 +6,7 @@
  * 只有 disabled 额外写入 status，供课程库筛选可用课程。
  */
 
+import { routeWriteLimit } from './routeDraftRelations';
 import {
     sharedLearningRepository as source,
     type SharedCourse,
@@ -133,6 +134,7 @@ function mapRoute(route: SharedRouteDetail): RouteRecord {
                     course_id: course.course_id,
                     version: 0,
                     prerequisite_id: course.prerequisite_id ?? null,
+                    prerequisitesUnknown: course.prerequisite_id === undefined,
                     sharedVersionId: course.course_version_id ?? undefined,
                     sharedVersionNumber: course.course_version_number ?? undefined,
                     sharedVersionName: course.course_version_id ? course.name : undefined,
@@ -203,6 +205,7 @@ function mapReleaseContent(release: SharedRouteRelease, period: string): RouteCo
                     course_id: course.course_id,
                     version: 0,
                     prerequisite_id: null,
+                    prerequisitesUnknown: true,
                     sharedVersionId: course.course_version_id ?? undefined,
                 })),
             };
@@ -301,6 +304,8 @@ export function mapRouteCourseSummary(course: SharedCourse): CourseRecord {
  */
 // 仅由本路线的创建或保存触发。更新可用课程的引用，停用项保留原绑定，不改发布快照。
 async function latestRoutePayload(content: RouteContent, persistedStageIds?: ReadonlySet<string>) {
+    const limit = routeWriteLimit(content);
+    if (limit) throw new Error(limit);
     const ids = new Set(content.stages.flatMap((stage) => stage.courses.map((item) => item.course_id)));
     const latest = new Map<string, string>();
     if (ids.size) {

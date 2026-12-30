@@ -68,13 +68,14 @@
     min-width: 0;
     flex: 0 1 auto;
     max-width: min(100%, max(116px, 100% - 396px));
-    height: 32px;
-    border-radius: 8px;
+    height: var(--admin-control-height);
+    border-radius: var(--admin-control-radius);
     border: 0;
     padding: 0 12px;
     text-align: left;
     font: inherit;
     font-size: 14px;
+    line-height: 22px;
     font-weight: 600;
     color: #fff;
     background: var(--admin-action-gradient);
@@ -100,7 +101,7 @@
     min-width: 118px;
 }
 .lr-toolbar .ant-btn {
-    height: 32px;
+    height: var(--admin-control-height);
     padding-inline: 10px;
 }
 .lr-tools {
@@ -115,11 +116,33 @@
     flex-wrap: wrap;
 }
 .lr-draft-state {
-    border-radius: 6px;
+    border-radius: 5px;
+    min-width: var(--admin-tag-width);
+    min-height: var(--admin-tag-height);
+    box-sizing: border-box;
+    text-align: center;
+    white-space: nowrap;
+    line-height: 18px;
     background: #f6f3fb;
-    padding: 4px 8px;
-    font-size: 13px;
+    padding: 3px 4px;
+    font-size: 12px;
     color: var(--lr-accent);
+}
+.lr-version-note {
+    max-height: min(112px, 16dvh);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    padding: 8px 12px;
+    border: 1px solid #f0ddb7;
+    border-radius: 9px;
+    background: #fff8ed;
+    color: #85550c;
+    font-size: 13px;
+    line-height: 20px;
+}
+.lr-version-note strong {
+    font-weight: 600;
+    margin-inline-end: 4px;
 }
 .lr-errors {
     margin: 4px 0 0;
@@ -553,10 +576,15 @@
     display: grid;
     gap: 16px;
 }
-.lr-create-fields label {
+.lr-create-fields > label {
     display: grid;
     gap: 7px;
     min-width: 0;
+}
+.lr-create-fields .lr-copy-note .ant-checkbox-wrapper {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
 }
 .lr-create-fields .ant-select {
     width: 100%;
@@ -630,21 +658,23 @@
     display: none;
 }
 .lr-route-choice.ant-select {
-    flex: 0 1 224px;
+    flex: 0 0 150px;
 }
 .lr-route-current {
-    max-width: min(100%, max(116px, 100% - 450px));
+    max-width: min(100%, max(96px, 100% - 386px));
+    margin-inline-end: 0;
     font-weight: 500;
     padding-inline: 14px;
 }
 .lr-toolbar .ant-btn {
-    height: 32px;
+    height: var(--admin-control-height);
     padding-inline: 12px;
 }
 .lr-toolbar .lr-operations {
     display: flex;
     gap: 7px;
     flex-wrap: wrap;
+    margin-inline-start: auto;
 }
 .lr-tools .ant-btn-primary,
 .lr-toolbar .lr-open-members {
@@ -694,7 +724,8 @@
 }
 .lr-board :is(.lr-stage-edit, .lr-course-additions) .ant-btn {
     width: 100%;
-    height: 36px;
+    height: var(--admin-control-height);
+    border-radius: var(--admin-control-radius);
     padding: 0 4px;
     font-size: 14px;
     min-width: 0;
@@ -744,6 +775,15 @@
     font-size: 12px;
     color: var(--lr-muted);
     margin: 0;
+}
+@container (min-width: 971px) {
+    .lr-route-switcher {
+        flex-wrap: nowrap;
+        flex-basis: 432px;
+    }
+    .lr-toolbar .lr-operations {
+        flex: none;
+    }
 }
 @container (max-width: 970px) {
     .lr-route-choice.ant-select {

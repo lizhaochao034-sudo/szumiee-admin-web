@@ -13,7 +13,7 @@ export function DiscardDialog({
     return (
         <AdminModal
             mask={{ closable: false }}
-            className="zl-dialog"
+            className="zl-dialog zl-discard-dialog"
             open
             width={420}
             title="放弃修改？"

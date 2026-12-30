@@ -2,6 +2,7 @@
 import { Checkbox } from 'antd';
 import { useRef, useState, type ReactNode } from 'react';
 import { AdminTableActions } from './AdminDisplay';
+import { useRowOrder } from './useRowOrder';
 import { useAdminConfirm } from './useAdminConfirm';
 
 type Column<T> = {
@@ -11,7 +12,13 @@ type Column<T> = {
     width?: number | string;
     cell: (item: T, index: number) => ReactNode;
 };
-type Editing<T> = { disabled: boolean; limit: number; create: () => T; change: (next: T[]) => void };
+type Editing<T> = {
+    sortable?: boolean;
+    disabled: boolean;
+    limit: number;
+    create: () => T;
+    change: (next: T[]) => void;
+};
 
 // 提交和撤销由外层编辑会话管理，表格仅更新草稿。
 export function AdminEditableTable<T>({
@@ -41,6 +48,11 @@ export function AdminEditableTable<T>({
     const selectable = selection ?? editing;
     const ask = useAdminConfirm();
     const keys = rows.map(idOf);
+    const order = useRowOrder(
+        rows.map((item) => ({ key: idOf(item), item })),
+        (next) => editing?.change(next.map((entry) => entry.item)),
+        !editing?.sortable || editing.disabled,
+    );
     const picked = selected.filter((k) => keys.includes(k));
     function add() {
         if (!editing || editing.disabled || rows.length >= editing.limit) return;
@@ -98,7 +110,11 @@ export function AdminEditableTable<T>({
                         {rows.map((item, i) => {
                             const key = idOf(item);
                             return (
-                                <tr key={key} className={selectable && picked.includes(key) ? 'chosen' : undefined}>
+                                <tr
+                                    key={key}
+                                    {...(editing?.sortable && order.marker(key))}
+                                    className={selectable && picked.includes(key) ? 'chosen' : undefined}
+                                >
                                     {selectable && (
                                         <td>
                                             <Checkbox
@@ -120,7 +136,22 @@ export function AdminEditableTable<T>({
                                             />
                                         </td>
                                     )}
-                                    <td>{String(i + 1).padStart(2, '0')}</td>
+                                    <td>
+                                        {editing?.sortable ? (
+                                            <button
+                                                type="button"
+                                                className="admin-index-grip"
+                                                {...order.grip(key)}
+                                                aria-label={'拖动第 ' + (i + 1) + ' 项' + itemName + '排序'}
+                                                disabled={editing.disabled || rows.length < 2}
+                                                title="拖动序号或使用上下方向键排序"
+                                            >
+                                                {String(i + 1).padStart(2, '0')}
+                                            </button>
+                                        ) : (
+                                            String(i + 1).padStart(2, '0')
+                                        )}
+                                    </td>
                                     {columns.map((c) => (
                                         <td key={c.label} style={{ textAlign: c.align }}>
                                             {c.cell(item, i)}

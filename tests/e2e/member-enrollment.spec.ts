@@ -248,3 +248,56 @@ test('录入样式、训练营年份、预检失败保留名单和同一请求�
     expect(keys[0]).toBeTruthy();
     expect(keys).toEqual([keys[0], keys[0]]);
 });
+
+test('F02 成员多身份与两类名单共用标准控件，页码切换不保留上页勾选', async ({ page }) => {
+    const items = Array.from({ length: 21 }, (_, index) => ({
+        account_id: 'm' + index,
+        username: String(1234500 + index).padStart(10, '0'),
+        name: '成员' + index,
+        roles: index === 0 ? ['student', 'ta', 'department_officer'] : ['student'],
+        association_status: 'in_association',
+        training_status: 'active',
+        camp_participations: [{ camp_year: 2026, status: 'in_training' }],
+        school: '深圳大学',
+        major: '电子信息',
+        department: '硬件部',
+        grade: '2025级',
+    }));
+    await page.route('**/api/auth/members?*', (r) =>
+        r.fulfill({ json: { items, next_offset: null, matched_count: items.length } }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/people/members');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const first = page.locator('.member-grid tbody tr').first();
+    await expect(first).toContainText('0001234500');
+    await expect(button('生成账号')).toHaveCSS('height', '40px');
+    await expect(button('清空筛选')).toHaveCSS('height', '34px');
+    for (const scope of ['深大协会', '卓工训练营']) {
+        await button(scope).click();
+        const tags = first.locator('.member-role-tags .member-pill');
+        await expect(tags).toHaveText(['学员', '助教', '部门干事']);
+        for (const tag of await tags.all()) {
+            await expect(tag).toHaveCSS('width', '80px');
+            await expect(tag).toHaveCSS('height', '24px');
+        }
+    }
+    await expect(first).toContainText('2026 年训练营');
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await button('宽屏').click();
+    const offsets = await first
+        .locator('.member-role-tags .member-pill')
+        .evaluateAll((tags) => tags.map((tag) => tag.getBoundingClientRect().x));
+    expect(Math.max(...offsets) - Math.min(...offsets)).toBeLessThanOrEqual(1);
+    await page.getByRole('checkbox', { name: '选择成员0', exact: true }).check();
+    await expect(button('批量调整参训状态')).toHaveCSS('height', '34px');
+    await button('下一页').click();
+    await expect(first).toContainText('0001234520');
+    await expect(page.locator('.member-grid input:checked')).toHaveCount(0);
+    await button('深大协会').click();
+    await button('生成账号').click();
+    await expect(button('导入')).toHaveCSS('height', '34px');
+    await expect(page.locator('#entry-0-0')).toHaveCSS('height', '36px');
+    await button('返回成员管理').click();
+    await expect(first).toContainText('0001234500');
+});

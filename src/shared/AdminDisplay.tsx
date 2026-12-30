@@ -9,6 +9,11 @@ export function AdminEmptyState({ label, filtered = false }: { label: string; fi
     return <Empty description={filtered ? '无匹配' + label : '暂无' + label} />;
 }
 
+// 仅统一短标签的外框。颜色和长文案由各自业务场景提供。
+export function AdminShortTag({ children, className = '' }: { children: ReactNode; className?: string }) {
+    return <span className={'admin-short-tag ' + className}>{children}</span>;
+}
+
 // 启停文字和颜色在课程与编码目录保持一致。
 export function AdminStatusTag({ enabled }: { enabled: boolean }) {
     return (

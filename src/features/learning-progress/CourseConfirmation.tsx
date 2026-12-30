@@ -1,5 +1,7 @@
 // 按已发布版本核对学员、依据及教师确认逐项回执。
-import { Alert, Button, Checkbox, Input, Modal, Select } from 'antd';
+import { Alert, Button, Checkbox, Input } from 'antd';
+import { AdminSelect } from '../../shared/AdminSelect';
+import { AdminModal } from '../../shared/AdminModal';
 import { useRef, useState } from 'react';
 import type { StudentRosterRow } from './model';
 import { apiFetch } from '../../shared/http/client';
@@ -38,6 +40,8 @@ export default function CourseConfirmation({
     const names = new Map(rows.map((row) => [row.id, row.name]));
 
     async function submitConfirmation() {
+        if (items.some((item) => item.result === 'confirmed' || item.result === 'already_completed') && fixedAccountId)
+            return;
         if (inFlight.current || !checked || !evidence.trim() || !accounts.length) return;
         inFlight.current = true;
         setBusy(true);
@@ -64,6 +68,16 @@ export default function CourseConfirmation({
                 throw new Error('HTTP ' + response.status + ' · ' + (body.detail ?? '教师确认失败'));
             }
             const body: { items: Item[] } = await response.json();
+            const remaining = new Set(accounts);
+            if (
+                !Array.isArray(body?.items) ||
+                body.items.length !== accounts.length ||
+                !body.items.every(
+                    (item) => item && remaining.delete(item.account_id) && Object.hasOwn(labels, item.result),
+                )
+            ) {
+                throw new Error('教师确认回执缺失或与当前学员不符，请核对后重试。');
+            }
             setItems(body.items);
             if (!fixedAccountId)
                 setAccounts(
@@ -82,7 +96,8 @@ export default function CourseConfirmation({
     }
 
     return (
-        <Modal
+        <AdminModal
+            width={580}
             open
             title="教师确认课程完成"
             onCancel={() => {
@@ -93,7 +108,7 @@ export default function CourseConfirmation({
             <p>
                 {course.name} · v{course.version_number} · {course.version_id}
             </p>
-            <Select
+            <AdminSelect
                 mode="multiple"
                 aria-label="确认学员"
                 style={{ width: '100%' }}
@@ -127,7 +142,16 @@ export default function CourseConfirmation({
             </Checkbox>
             <Button
                 loading={busy}
-                disabled={!accounts.length || !checked || !evidence.trim()}
+                type="primary"
+                disabled={
+                    !accounts.length ||
+                    !checked ||
+                    !evidence.trim() ||
+                    Boolean(
+                        fixedAccountId &&
+                        items.some((item) => item.result === 'confirmed' || item.result === 'already_completed'),
+                    )
+                }
                 onClick={() => void submitConfirmation()}
             >
                 提交课程确认
@@ -142,6 +166,6 @@ export default function CourseConfirmation({
                     ))}
                 </ul>
             )}
-        </Modal>
+        </AdminModal>
     );
 }

@@ -3,6 +3,7 @@
 import '../shared/admin-tokens.css';
 import '../shared/admin-action-colors.css';
 import '../shared/admin-fields.css';
+import '../shared/admin-filters.css';
 import '../shared/admin-back.css';
 import '../shared/admin-dialogs.css';
 import '../shared/admin-layout.css';

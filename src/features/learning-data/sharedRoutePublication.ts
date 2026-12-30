@@ -83,6 +83,7 @@ async function request(
         }),
     }).catch((error: unknown) => {
         if (signal?.aborted) throw error;
+        if (write?.method === 'POST' && resource.endsWith('/publish')) throw new RoutePublicationUncertain(unavailable);
         throw new Error(unavailable);
     });
     if (response.ok || (options.allowMissing && response.status === 404)) return response;
@@ -101,6 +102,9 @@ async function request(
             ? body.detail
             : (messages[response.status] ?? unavailable);
     if (response.status === 409) throw new RouteVersionConflict(message);
+    if (response.status >= 500 && write?.method === 'POST' && resource.endsWith('/publish')) {
+        throw new RoutePublicationUncertain(message);
+    }
     throw new Error(message);
 }
 
@@ -227,6 +231,9 @@ async function parseRelease(response: Response, id: string): Promise<SharedRoute
     };
 }
 
+// 发布已提交但回执不完整，须重读版本后才能判断当前状态。
+export class RoutePublicationUncertain extends Error {}
+
 /**
  * 搜索真实学员并独立读取、替换和发布路线名单。
  *
@@ -346,6 +353,12 @@ export const sharedRoutePublication = {
         const response = await request(routeResource(id) + '/publish', {
             write: { method: 'POST', payload: { expected_updated_at: expectedUpdatedAt, expected_revision: revision } },
         });
-        return readDistribution(response);
+        const value = await readDistribution(response).catch(() => {
+            throw new RoutePublicationUncertain('无法确认发布回执，正在重新核对。');
+        });
+        if (!value.published_at || (value.published_updated_at && value.published_updated_at !== expectedUpdatedAt)) {
+            throw new RoutePublicationUncertain('未读取到本版的发布状态，正在重新核对。');
+        }
+        return value;
     },
 };

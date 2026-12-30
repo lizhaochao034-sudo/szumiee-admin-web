@@ -71,8 +71,10 @@ body .ant-modal-root {
         background: #fcfbfe;
     }
     .ant-modal-footer .ant-btn {
-        min-height: 32px;
-        border-radius: 8px;
+        min-height: var(--admin-compact-height, 32px);
+        border-radius: var(--admin-control-radius, 9px);
+        font-size: 14px;
+        line-height: 22px;
     }
     .ant-form-item {
         margin-bottom: 18px;

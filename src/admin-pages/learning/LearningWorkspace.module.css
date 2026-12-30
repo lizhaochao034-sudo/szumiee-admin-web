@@ -41,7 +41,7 @@
     border-radius: 9px;
 }
 .tabs button {
-    min-height: 32px;
+    min-height: var(--admin-control-height);
     padding: 5px 13px;
     font-size: 14px;
 }

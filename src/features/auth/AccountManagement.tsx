@@ -1,6 +1,8 @@
 // 成员名单与开户共用入口，管理员目录继续独立渲染。
 import { PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Checkbox } from 'antd';
+import { Pagination } from '../../shared/Pagination';
+import { useTableSpace } from '../../shared/useTableSpace';
 import { AdminSearchInput } from '../../shared/AdminSearchInput';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DirectoryHeading } from '../organizations/DirectorySummary';
@@ -60,6 +62,7 @@ function MemberDirectory() {
     const [error, setError] = useState('');
     const [importing, setImporting] = useState(false);
     const top = useRef<HTMLDivElement>(null);
+    const { table } = useTableSpace('--member-reserve', !importing);
     const { data: summary, error: metricError } = useResource<{ members: number | null; schools: number | null }>(
         'overview',
         version,
@@ -195,7 +198,7 @@ function MemberDirectory() {
     return (
         <div className="people-directory people-members">
             <DirectoryHeading code="MEMBER DIRECTORY" title="成员管理">
-                <div className="member-tools">
+                <div className="member-tools" data-admin-density="large">
                     <div className="member-switcher" role="group" aria-label="成员分类">
                         {(['association', 'camp'] as const).map((key) => (
                             <button
@@ -250,8 +253,8 @@ function MemberDirectory() {
                 <Alert type="error" title={error || metricError} action={<Button onClick={refresh}>重试</Button>} />
             )}
             <div ref={top} className="member-anchor">
-                <Card className="member-list-card">
-                    <div className="member-list-toolbar">
+                <Card className="member-list-card roster-panel">
+                    <div className="member-list-toolbar roster-toolbar">
                         <div className="member-list-search">
                             <AdminSearchInput
                                 aria-label="搜索姓名、账号"
@@ -283,7 +286,7 @@ function MemberDirectory() {
                         </div>
                     </div>
                     {(search || Object.values(filters).some((items) => items.length)) && (
-                        <div className="member-active-filters" role="group" aria-label="当前筛选条件">
+                        <div className="member-active-filters roster-chips" role="group" aria-label="当前筛选条件">
                             {search && <button onClick={() => applySearch('')}>搜索：{search} ×</button>}
                             {Object.entries(filters).map(([key, items]) =>
                                 items.map((item) => (
@@ -303,15 +306,16 @@ function MemberDirectory() {
                             )}
                         </div>
                     )}
-                    <div className="member-grid">
-                        <table aria-label="成员名单">
+                    <div className="member-grid" ref={table} role="region" aria-label="成员名单滚动区" tabIndex={0}>
+                        <table className="roster-table" aria-label="成员名单" data-scope={scope}>
                             <colgroup>
-                                {(camp
-                                    ? [4, 5, 12, 12, 13, 9, 10, 12, 12, 11]
-                                    : [3.5, 5, 11, 11, 12, 8.5, 9, 11, 10, 10, 9]
-                                ).map((width, i) => (
-                                    <col key={i} style={{ width: width + '%' }} />
+                                <col data-field="check" />
+                                <col data-field="number" />
+                                <col data-field="account" />
+                                {columns.map((key) => (
+                                    <col key={key} data-field={key} />
                                 ))}
+                                <col data-field="detail" />
                             </colgroup>
                             <thead>
                                 <tr>
@@ -398,29 +402,17 @@ function MemberDirectory() {
                         </table>
                     </div>
                     <div className="member-pagination">
-                        <nav aria-label="成员分页">
-                            {Array.from({ length: pageCount + 2 }, (_, i) => {
-                                const prev = i === 0,
-                                    next = i === pageCount + 1;
-                                const target = prev ? current - 1 : next ? current + 1 : i;
-                                return (
-                                    <button
-                                        key={i}
-                                        disabled={target < 1 || target > pageCount}
-                                        aria-label={prev ? '上一页' : next ? '下一页' : '第' + i + '页'}
-                                        aria-current={i === current ? 'page' : undefined}
-                                        onClick={() => {
-                                            if (target === current) return;
-                                            setPage(target);
-                                            setChecked([]);
-                                            top.current?.scrollIntoView({ block: 'start' });
-                                        }}
-                                    >
-                                        {prev ? '‹' : next ? '›' : i}
-                                    </button>
-                                );
-                            })}
-                        </nav>
+                        <span>共 {members ? filtered.length : '—'} 人</span>
+                        <Pagination
+                            label="成员分页"
+                            totalPages={pageCount}
+                            page={current}
+                            onChange={(target) => {
+                                setPage(target);
+                                setChecked([]);
+                                top.current?.scrollIntoView({ block: 'start' });
+                            }}
+                        />
                     </div>
                 </Card>
             </div>

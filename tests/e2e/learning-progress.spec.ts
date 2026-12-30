@@ -153,6 +153,7 @@ const sharedDetail = {
 
 test('发布统计失败可独立重试，接口缺数或零人不覆盖已发布路线在训名单', async ({ page }) => {
     let requests = 0;
+    const report = page.getByRole('region', { name: '正式课程汇总' });
     let rosterRequests = 0;
 
     await page.route('**' + api + '?offset=0', (route) => {
@@ -167,10 +168,10 @@ test('发布统计失败可独立重试，接口缺数或零人不覆盖已发�
     });
     await page.goto(base);
     const members = page.getByRole('region', { name: '成员概况' });
-    await expect(members.getByText('发布课程统计读取失败（HTTP 503）')).toBeVisible();
+    await expect(report.getByText('发布课程统计读取失败（HTTP 503）')).toBeVisible();
     const readsBeforeRetry = rosterRequests;
-    await members.getByRole('button', { name: '重试发布课程统计' }).click();
-    await expect(members.getByText(/发布课程统计读取失败/)).toHaveCount(0);
+    await report.getByRole('button', { name: '重试发布课程统计' }).click();
+    await expect(report.getByText(/发布课程统计读取失败/)).toHaveCount(0);
     await expect(members.getByRole('strong')).toHaveText(/^1\s*人$/);
     await expect.poll(() => requests).toBe(2);
     expect(rosterRequests).toBe(readsBeforeRetry);
@@ -189,7 +190,7 @@ test('按发布版本和院校核对六组名单，读取可重试', async ({ pa
     const unknown = { account_id: 'unknown-id', name: '旧版本学员', username: 'previous', percent: null };
 
     await page.route('**' + api + '?offset=0', (route) =>
-        route.fulfill({ json: { items: [sharedStudent], next_offset: null } }),
+        route.fulfill({ json: { items: [{ ...sharedStudent, routeId: 'r1' }], next_offset: null } }),
     );
     await page.route('**/released-course-stats*', (route) =>
         route.fulfill({
@@ -234,9 +235,10 @@ test('按发布版本和院校核对六组名单，读取可重试', async ({ pa
         });
     });
     await page.goto(base + '?statsSchool=' + encodeURIComponent('测试大学'));
-    const report = page.getByRole('region', { name: '正式课程汇总' });
+    const report = page.getByRole('region', { name: '群体课程汇总' });
 
-    await report.getByRole('button', { name: '展开详情' }).click();
+    await page.getByRole('button', { name: '查看群体学习进度' }).click();
+    await report.getByRole('button', { name: '查看名单' }).click();
     await expect(report.getByRole('heading', { name: '高阶课程' })).toBeVisible();
     await report.getByRole('button', { name: '核对人数与名单' }).click();
     const dialog = page.getByRole('dialog', { name: '核对课程统计' });
@@ -285,7 +287,7 @@ test('核对名单区分发布资料缺失与必填名单格式错误', async ({
     let invalidGroup: 'expected' | 'unknown' | undefined;
 
     await page.route('**' + api + '?offset=0', (route) =>
-        route.fulfill({ json: { items: [sharedStudent], next_offset: null } }),
+        route.fulfill({ json: { items: [{ ...sharedStudent, routeId: 'released-route' }], next_offset: null } }),
     );
     await page.route('**/released-course-stats*', (route) =>
         route.fulfill({ json: { learning: null, courses: [course] } }),
@@ -309,9 +311,10 @@ test('核对名单区分发布资料缺失与必填名单格式错误', async ({
         }),
     );
     await page.goto(base);
-    const report = page.getByRole('region', { name: '正式课程汇总' });
+    const report = page.getByRole('region', { name: '群体课程汇总' });
 
-    await report.getByRole('button', { name: '展开详情' }).click();
+    await page.getByRole('button', { name: '查看群体学习进度' }).click();
+    await report.getByRole('button', { name: '查看名单' }).click();
     const auditButton = report.getByRole('button', { name: '核对人数与名单' });
     const dialog = page.getByRole('dialog', { name: '核对课程统计' });
 
@@ -334,6 +337,7 @@ test('核对名单区分发布资料缺失与必填名单格式错误', async ({
             .click();
         await expect(dialog).toBeHidden();
         invalidGroup = key;
+        await page.reload();
         await auditButton.click();
         await expect(dialog.getByText('课程名单响应格式无效')).toBeVisible();
         await expect(dialog.getByRole('listitem')).toHaveCount(0);
@@ -342,7 +346,8 @@ test('核对名单区分发布资料缺失与必填名单格式错误', async ({
 
 test('区分无发布课程、无初阶及发布版本缺数', async ({ page }) => {
     const course = {
-        route_id: 'r',
+        route_id: sharedStudent.routeId,
+        version_id: null,
         route_name: '发布路线',
         stage: '中阶',
         course_id: 'c',
@@ -383,20 +388,21 @@ test('区分无发布课程、无初阶及发布版本缺数', async ({ page }) 
 
     stats = { learning: 1, courses: [course] };
     await page.reload();
-    await expect(report.getByText('已有发布课程，暂无初阶课程。展开详情可查看其他阶段。')).toBeVisible();
-    await report.getByRole('button', { name: '展开详情' }).click();
+    await expect(report.getByText('已有发布课程，暂无初阶课程。可切换课程阶段。')).toBeVisible();
+    await report.getByRole('combobox', { name: '课程阶段' }).click();
+    await page.getByRole('option', { name: '中阶' }).click();
     const card = report.getByRole('article', { name: '进阶开发' });
 
     await expect(card.getByText('33%')).toBeVisible();
     await expect(card.getByText('中阶')).toHaveCount(0);
-    await expect(report.getByRole('heading', { name: '中阶课程' })).toBeVisible();
+    await expect(page).toHaveURL(/previewStage=/);
 
     stats = {
         learning: null,
         courses: [{ ...course, stage: '初阶', learning: null, completed: null, completion_percent: null }],
     };
-    await page.reload();
-    await expect(report.getByText('发布课程进度数据暂缺，相关统计显示为「—」。')).toBeVisible();
+    await page.goto(base);
+    await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '暂无进度');
     await expect(card.getByText('—', { exact: true })).toHaveCount(3);
 });
 
@@ -448,17 +454,17 @@ test('默认读取分页名单、未发布路线和只读详情', async ({ page 
             body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle r="6" cx="8" cy="8"/></svg>',
         }),
     );
-    await page.goto(base + '?learning-prototype-preview=true');
+    await page.goto(base + '?learning-prototype-preview=true&route=*&include=1');
     await expect(page.getByRole('link', { name: /^查看详情/ })).toHaveCount(2);
-    await expect(page.getByText('测试大学', { exact: true })).toBeVisible();
+    await page.getByText('含未分配及已退出').click();
     await expect(page.getByRole('button', { name: '集体导出' })).toBeEnabled();
     const members = page.getByRole('region', { name: '成员概况' });
     await expect(members.getByRole('strong')).toHaveText(/^0\s*人$/);
     await expect(page.getByText('张明远')).toHaveCount(0);
     await page.getByRole('combobox', { name: '学习路线' }).click();
-    await page.getByText('共享路线（未发布）', { exact: true }).click();
+    await page.getByRole('option', { name: '共享路线（未发布）' }).click();
     await expect(page.getByRole('link', { name: /^查看详情/ })).toHaveCount(1);
-    await page.getByRole('textbox', { name: '搜索成员' }).fill('shared-1');
+    await page.getByRole('searchbox', { name: '搜索成员' }).fill('shared-1');
     await expect(page.getByRole('link', { name: '查看详情 真实接口学员' })).toHaveAttribute(
         'href',
         /[?&]q=shared-1(?:&|$)/,
@@ -472,10 +478,13 @@ test('默认读取分页名单、未发布路线和只读详情', async ({ page 
     const downloads: string[] = [];
     page.on('download', (item) => downloads.push(item.suggestedFilename()));
     const exportButton = page.getByRole('button', { name: '个人导出' });
-    const preview = page.getByRole('dialog', { name: '个人学习情况导出' });
+    const preview = page.getByRole('dialog', { name: '个人导出学习记录' });
     await exportButton.click();
-    await expect(preview.getByText('真实接口学员 · shared-1')).toBeVisible();
-    await expect(preview.getByRole('cell', { name: '共享课程' })).toBeVisible();
+    await expect(preview.getByText('真实接口学员')).toBeVisible();
+    await expect(preview.getByText('shared-1')).toBeVisible();
+    await expect(preview.getByText(/当前导出为 CSV/)).toBeVisible();
+    await preview.locator('summary').click();
+    await expect(preview.getByText('共享课程')).toBeVisible();
     await preview.getByRole('button', { name: '取消', exact: true }).click();
     await expect(preview).toBeHidden();
     expect(downloads).toEqual([]);
@@ -488,15 +497,17 @@ test('默认读取分页名单、未发布路线和只读详情', async ({ page 
     expect(csv).toContain('共有任务');
     expect(csv).toContain('shared-1');
     expect(csv).not.toContain('shared-student-2');
-    await expect(page.getByText('完成进度 33%（2/6）')).toBeVisible();
+    await expect(page.getByText('测试大学', { exact: true })).toBeVisible();
     await expect(preview).toBeHidden();
-    await page.locator('summary').filter({ hasText: '共享课程' }).click();
-    await expect(page.getByText('必修进度 67%（2/3）')).toBeVisible();
+    await page.locator('.li-record-head').filter({ hasText: '共享课程' }).click();
+    await expect(page.getByText('课程进度 33%', { exact: true })).toBeVisible();
+    await expect(page.getByText('任务完成 2/6', { exact: true })).toBeVisible();
+    await expect(page.getByText('必做进度 2/3（67%）')).toBeVisible();
     await expect(page.getByText('未解锁', { exact: true })).toBeVisible();
     await expect(page.getByText('共有任务', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '真实徽章' }).locator('img')).toHaveAttribute('src', '/badge.png');
     await page.getByRole('link', { name: '返回学习情况' }).click();
-    await expect(page.getByRole('textbox', { name: '搜索成员' })).toHaveValue('shared-1');
+    await expect(page.getByRole('searchbox', { name: '搜索成员' })).toHaveValue('shared-1');
     await expect(page).toHaveURL(/route=shared-route-1/);
     await page.goto(base + '/students/shared-student-2');
     await expect(page.getByRole('heading', { name: /未填写姓名/ })).toBeVisible();
@@ -504,7 +515,7 @@ test('默认读取分页名单、未发布路线和只读详情', async ({ page 
 });
 
 // 名单概况独立于发布课程统计，校验院校参数后返回无发布课程的结果。
-async function mockEmptyCourseStats(page: Page, school: string | null) {
+async function mockEmptyCourseStats(page: Page, school: string | null, routeId?: string) {
     const path = '/api/auth/learning/progress/released-course-stats';
 
     await page.route(
@@ -513,7 +524,10 @@ async function mockEmptyCourseStats(page: Page, school: string | null) {
             const params = new URL(route.request().url()).searchParams;
 
             expect(route.request().method()).toBe('GET');
-            expect(Object.fromEntries(params)).toEqual(school === null ? {} : { school });
+            expect(Object.fromEntries(params)).toEqual({
+                ...(school ? { school } : {}),
+                ...(routeId ? { route_id: routeId } : {}),
+            });
             return route.fulfill({ json: { learning: 0, courses: [] } });
         },
     );
@@ -521,6 +535,7 @@ async function mockEmptyCourseStats(page: Page, school: string | null) {
 
 // 课程区不再批量操作。按四份个人详情验证各类回执，确认不会带上其他学员。
 test('K2-01 #81 个人教师确认按固定版本和当前学员提交并回读四类回执', async ({ page }) => {
+    await mockEmptyCourseStats(page, null, sharedStudent.routeId);
     const outcomes = [
         ['confirmed', '已确认'],
         ['already_completed', '此前已完成'],
@@ -655,7 +670,8 @@ test('发布课程概览、院校筛选与集体导出预览', async ({ page }, 
                 learning: 2,
                 courses: [
                     {
-                        route_id: 'r',
+                        route_id: sharedStudent.routeId,
+                        version_id: null,
                         route_name: '路线一',
                         stage: '初阶',
                         course_id: 'c',
@@ -677,25 +693,26 @@ test('发布课程概览、院校筛选与集体导出预览', async ({ page }, 
     await expect(members.getByRole('strong')).toHaveText(/^1\s*人$/);
     const card = report.getByRole('article', { name: 'C 语言发布版' });
 
-    await expect(card.getByText('在学 1 人')).toBeVisible();
+    await expect(card.locator('.li-course-counts')).toContainText('学习中 1 人');
     await expect(card.getByText('25%', { exact: true })).toBeVisible();
     await expect(report.getByText(/训练营期次数据暂缺/)).toBeHidden();
     const wideMembers = (await members.boundingBox())!;
     const wideReport = (await report.boundingBox())!;
 
     expect(wideMembers.x + wideMembers.width).toBeLessThan(wideReport.x);
-    await report.getByRole('button', { name: '展开详情' }).click();
+
     await report.getByRole('combobox', { name: '统计院校' }).click();
     await page.getByText('测试大学', { exact: true }).last().click();
     await expect(page).toHaveURL(/statsSchool=/);
     await expect(card.getByText('50%', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '集体导出' }).click();
-    const dialog = page.getByRole('dialog', { name: '集体学习情况导出' });
+    const dialog = page.getByRole('dialog', { name: '集体导出学习记录' });
 
+    await dialog.locator('summary').click();
     await expect(dialog.getByText('C 语言发布版')).toBeVisible();
-    await expect(dialog.getByText('学习路线：全部路线')).toBeVisible();
-    await expect(dialog.getByText('实际在学人数：1 人')).toBeVisible();
-    await expect(dialog.getByText('统计院校：测试大学')).toBeVisible();
+    await expect(dialog.getByText('共享路线')).toBeVisible();
+    await expect(dialog.getByText('实际在学人数　1 人')).toBeVisible();
+    await expect(dialog.getByText('测试大学')).toBeVisible();
     await expect(dialog.getByRole('heading', { name: '路线名单工程师认定人数' })).toBeVisible();
     const certification = dialog.getByRole('list', { name: '四级认定人数' });
     await expect(certification.getByRole('listitem')).toHaveText([
@@ -704,13 +721,13 @@ test('发布课程概览、院校筛选与集体导出预览', async ({ page }, 
         '高阶：暂缺',
         '卓越：暂缺',
     ]);
-    await dialog.getByRole('button', { name: '预览导出反馈' }).click();
-    await expect(dialog.getByText('预览已更新，本次未生成导出文件。')).toBeVisible();
-    await dialog.getByRole('checkbox', { name: '纳入已退出培训的历史学员' }).check();
-    await expect(dialog.getByText('预览已更新，本次未生成导出文件。')).toBeHidden();
+    await expect(dialog.getByRole('button', { name: '确认导出' })).toBeDisabled();
+    await expect(dialog.getByText(/当前仅支持预览/)).toBeVisible();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+
     await dialog.screenshot({ path: testInfo.outputPath('group-progress-preview.png') });
-    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
-    await report.getByRole('button', { name: '收起详情' }).click();
+    await dialog.getByRole('button', { name: '取消', exact: true }).last().click();
+
     await expect(report.getByText('测试大学', { exact: true }).last()).toBeVisible();
     await expect(card.getByText('50%', { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 800, height: 919 });
@@ -750,12 +767,13 @@ test('折叠只预览前四门初阶课，重名标路线，网格随视口调�
         }),
     );
     await page.setViewportSize({ width: 1685, height: 919 });
-    await page.goto(base);
-    const report = page.getByRole('region', { name: '正式课程汇总' });
+    await page.route('**/released-course-audit?*', (route) => route.fulfill({ status: 503 }));
+    await page.goto(base + '?route=*');
+    const report = page.locator('.li-page');
     const cards = report.getByRole('article');
 
-    await expect(report.getByText('6门课程')).toBeVisible();
-    await expect(report.getByText('初阶课程概览 · 展示 4 / 5 门')).toBeVisible();
+    await expect(report.getByText('6 门课程')).toBeVisible();
+    await expect(report.locator('.li-course-grid .li-course')).toHaveCount(4);
     await expect(cards).toHaveCount(4);
     await expect(cards.nth(0).getByText('路线1')).toBeVisible();
     await expect(cards.nth(1).getByText('路线2')).toBeVisible();
@@ -766,7 +784,7 @@ test('折叠只预览前四门初阶课，重名标路线，网格随视口调�
 
     expect(preview[0]).toBe(preview[1]);
     expect(preview[2]).toBeGreaterThan(preview[1]);
-    await report.getByRole('button', { name: '展开详情' }).click();
+    await report.getByRole('button', { name: '查看群体学习进度' }).click();
     await expect(report.getByRole('heading', { name: '拓展课程' })).toBeVisible();
     await expect(cards).toHaveCount(6);
     const expanded = await tops();
@@ -792,7 +810,7 @@ test('课程区不提供报名明细或批量确认，名单概况和集体导�
     ];
     const oldRequests: string[] = [];
 
-    await mockEmptyCourseStats(page, '测试大学');
+    await mockEmptyCourseStats(page, '测试大学', sharedStudent.routeId);
     await page.route('**' + api + '?offset=0', (route) =>
         route.fulfill({ json: { items: roster, next_offset: null } }),
     );
@@ -806,22 +824,24 @@ test('课程区不提供报名明细或批量确认，名单概况和集体导�
     const members = page.getByRole('region', { name: '成员概况' });
 
     await expect(members.getByRole('strong')).toHaveText(/^3\s*人$/);
-    await expect(members.getByText('深大协会在学').locator('..')).toHaveText(/深大协会在学\s*1\s*人/);
-    await expect(members.getByText('卓工训练营在学').locator('..')).toHaveText(/卓工训练营在学\s*1\s*人/);
-    await report.getByRole('button', { name: '展开详情' }).click();
+    await expect(members.getByText('深大协会在学')).toHaveText(/深大协会在学\s*1\s*人/);
+    await expect(members.getByText('卓工训练营在学')).toHaveText(/卓工训练营在学\s*1\s*人/);
+    await expect(report.getByRole('button', { name: '查看群体学习进度' })).toBeVisible();
     await expect(report.getByRole('button', { name: /报名明细|教师确认/ })).toHaveCount(0);
     await expect(report.getByRole('table', { name: '课程报名明细' })).toHaveCount(0);
     await page.getByRole('button', { name: '集体导出' }).click();
-    const preview = page.getByRole('dialog', { name: '集体学习情况导出' });
+    const preview = page.getByRole('dialog', { name: '集体导出学习记录' });
 
-    await expect(preview.getByText('实际在学人数：3 人')).toBeVisible();
+    await preview.locator('summary').click();
+    await expect(preview.getByText('实际在学人数　2 人')).toBeVisible();
+    await expect(preview.getByText('2 人', { exact: true })).toBeVisible();
     await expect(preview.getByText(/样例模式/)).toHaveCount(0);
     expect(oldRequests).toEqual([]);
 });
 
 // 验证名单展示分页，并保留导出预览的完整筛选范围。
 test('学习名单每页二十人且筛选回首页', async ({ page }) => {
-    await mockEmptyCourseStats(page, null);
+    await mockEmptyCourseStats(page, null, sharedStudent.routeId);
     const students = Array.from({ length: 23 }, (_, index) => ({
         ...sharedStudent,
         id: 'roster-' + (index + 1),
@@ -842,16 +862,16 @@ test('学习名单每页二十人且筛选回首页', async ({ page }) => {
         }),
     );
     await page.goto(base);
-    const list = page.getByRole('region', { name: '学习名单' });
+    const list = page.getByRole('region', { name: '学习情况名单' });
     await expect
         .poll(() =>
             list
-                .locator('.roster-table .ant-table-thead th')
+                .locator('thead th')
                 .first()
                 .evaluate((element) => getComputedStyle(element).textAlign),
         )
         .toBe('center');
-    const schoolFilter = list.getByRole('button', { name: '学校筛选' });
+    const schoolFilter = list.getByRole('button', { name: '筛选学习阶段' });
     await expect
         .poll(() =>
             schoolFilter.locator('svg').evaluate((icon) => {
@@ -863,23 +883,21 @@ test('学习名单每页二十人且筛选回首页', async ({ page }) => {
     await expect
         .poll(() =>
             list
-                .locator('.roster-table .ant-table-tbody tr')
+                .locator('tbody tr')
                 .first()
                 .locator('td')
                 .evaluateAll((cells) => cells.every((cell) => getComputedStyle(cell).textAlign === 'center')),
         )
         .toBe(true);
-    await expect
-        .poll(() => list.locator('.ant-table-content').evaluate((element) => element.scrollWidth))
-        .toBeGreaterThanOrEqual(1350);
+    const overflows = () => list.locator('.li-table-wrap').evaluate((el) => el.scrollWidth > el.clientWidth);
+    await expect.poll(overflows).toBe(false);
     await page.setViewportSize({ width: 900, height: 800 });
-    await expect
-        .poll(() => list.locator('.ant-table-content').evaluate((element) => element.scrollWidth > element.clientWidth))
-        .toBe(true);
+    await expect(list).toHaveAttribute('data-density', 'narrow');
+    await expect.poll(overflows).toBe(false);
     await page.setViewportSize({ width: 1280, height: 800 });
     const links = list.getByRole('link', { name: /^查看详情/ });
     const pagination = list.getByRole('navigation', { name: '学习名单分页' });
-    const search = list.getByRole('textbox', { name: '搜索成员' });
+    const search = list.getByRole('searchbox', { name: '搜索成员' });
 
     await expect(links).toHaveCount(20);
     await pagination.getByRole('button', { name: '下一页' }).click();
@@ -888,10 +906,10 @@ test('学习名单每页二十人且筛选回首页', async ({ page }) => {
     await expect(pagination.getByRole('button', { name: '下一页' })).toBeDisabled();
     await expect(list.getByRole('status')).toContainText('23');
     await page.getByRole('button', { name: '集体导出' }).click();
-    const exportDialog = page.getByRole('dialog', { name: '集体学习情况导出' });
+    const exportDialog = page.getByRole('dialog', { name: '集体导出学习记录' });
 
-    await expect(exportDialog.getByText(/导出预览 23 人/)).toBeVisible();
-    await exportDialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+    await expect(exportDialog.getByText('23 人', { exact: true })).toBeVisible();
+    await exportDialog.getByRole('button', { name: '取消', exact: true }).last().click();
     await search.fill('roster-1');
     await expect(pagination.getByRole('button', { name: '第 1 页' })).toHaveAttribute('aria-current', 'page');
     await expect(page).not.toHaveURL(/rosterPage=/);

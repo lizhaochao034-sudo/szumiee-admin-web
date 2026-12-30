@@ -50,10 +50,13 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* 训练营宽屏也保留一人一列身份，避免多身份横排时挤占两侧留白。 */
 .member-role-tags {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--admin-wrap-gap);
 }
 
 .member-pill {
@@ -106,13 +109,16 @@
     padding: 3px;
     gap: 2px;
 }
+.member-switcher button[aria-pressed='false']:is(:hover, :focus-visible) {
+    color: var(--admin-button-hover);
+}
 .member-switcher button {
     font: inherit;
     font-size: 14px;
     background: white;
     border: 0;
     border-radius: 9px;
-    height: 40px;
+    height: var(--admin-large-height);
     padding: 0 15px;
     cursor: pointer;
 }
@@ -120,15 +126,14 @@
 .member-tools .ant-btn-primary,
 .member-list-controls .ant-btn-primary,
 .roster-batch .ant-btn-primary,
-.roster-filter .ant-btn-primary,
-.member-pagination button[aria-current] {
+.roster-filter .ant-btn-primary {
     background: linear-gradient(110deg, #395ba2, #764a96) !important;
     color: white !important;
     border-color: transparent !important;
     box-shadow: 0 2px 1px #43316b30;
 }
 .member-tools .ant-btn {
-    height: 40px;
+    height: var(--admin-large-height);
     border-radius: 9px;
     font-size: 14px;
     padding-inline: 12px;
@@ -163,16 +168,54 @@
     scroll-margin-top: calc(var(--admin-header-height) + 10px);
 }
 .member-grid {
+    container-type: inline-size;
     margin-top: 8px;
     overflow-x: auto;
+    scroll-padding-inline-end: var(--member-reserve, 0px);
 }
+/* 固定勾选和序号列。其余列在实际内容基宽上平分留白，最后一列单独留出助手侵入量。 */
 .member-grid table {
+    --member-space: (max(994px, 100cqw) - 630px - var(--member-reserve, 0px)) / 9;
     width: 100%;
-    min-width: 986px;
+    min-width: 994px;
     table-layout: fixed;
     border-collapse: collapse;
     color: #343449;
     font-size: 13px;
+    /* 训练营按年度名称排版，没有协会状态列。 */
+    &[data-scope='camp'] {
+        --member-space: (max(994px, 100cqw) - 594px - var(--member-reserve, 0px)) / 8;
+        [data-field='department'] {
+            width: calc(84px + var(--member-space));
+        }
+    }
+    col {
+        width: calc(80px + var(--member-space));
+    }
+    [data-field='check'] {
+        width: 40px;
+    }
+    [data-field='number'] {
+        width: 52px;
+    }
+    [data-field='account'] {
+        width: calc(56px + var(--member-space));
+    }
+    :is([data-field='school'], [data-field='major']) {
+        width: calc(52px + var(--member-space));
+    }
+    [data-field='grade'] {
+        width: calc(42px + var(--member-space));
+    }
+    [data-field='department'] {
+        width: calc(40px + var(--member-space));
+    }
+    [data-field='detail'] {
+        width: calc(56px + var(--member-space) + var(--member-reserve, 0px));
+    }
+}
+.member-list-card.roster-panel .member-list-toolbar.roster-toolbar {
+    padding-inline-end: max(20px, var(--member-reserve, 0px));
 }
 .member-grid :is(th, td) {
     text-align: center;
@@ -180,9 +223,9 @@
     border-bottom: 1px solid #eee9f5;
     overflow-wrap: anywhere;
 }
-.member-grid th {
+body .member-grid table.roster-table thead tr th {
     height: 47px;
-    padding: 0 3px;
+    padding: 0 4px;
     color: #625b70;
     background: #f9f7fb;
     font-weight: 500;
@@ -192,6 +235,11 @@
     padding: 8px 4px;
     box-sizing: border-box;
 }
+body .member-grid table.roster-table thead tr th:last-child,
+.member-grid table.roster-table td:last-child {
+    padding-inline-end: calc(4px + var(--member-reserve, 0px));
+    padding-inline-start: 4px;
+}
 .member-grid tr:hover td {
     background: #faf9fe;
 }
@@ -199,7 +247,7 @@
     background: #f5f3fc;
 }
 .member-grid .roster-name {
-    width: 84px;
+    width: min(84px, 100%);
     margin: auto;
     display: block;
     text-align: left;
@@ -210,12 +258,10 @@
     color: #766d88;
     font-size: 11px;
 }
-.member-role-tags {
-    gap: 3px;
-    justify-content: center;
-}
 .member-grid .member-pill {
-    padding-inline: 5px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 .member-grid .member-pill[data-tone='here'] {
     color: #087c6d;
@@ -235,69 +281,15 @@
     font-size: 13px;
 }
 
-.member-pagination {
+main[data-page-width] .people-members .roster-panel .member-pagination {
     display: flex;
-    justify-content: flex-end;
-    padding: 12px 14px 14px;
-}
-.member-pagination nav {
-    display: flex;
-    gap: 6px;
-    overflow: auto;
-}
-.member-pagination button {
-    flex: none;
-    border: 0;
-    border-radius: 8px;
-    background: white;
-    color: #54486d;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    font: inherit;
-    font-weight: 500;
-    cursor: pointer;
-}
-.member-pagination button:disabled {
-    opacity: 0.35;
-    cursor: default;
-}
-.member-pagination button:hover:not(:disabled) {
-    background: #f2effa;
-}
-.roster-filter {
-    position: fixed;
-    z-index: 1500;
-    box-sizing: border-box;
-    width: min(244px, 100vw - 16px);
-    padding: 12px;
-    background: white;
-    border-radius: 12px;
-    box-shadow: 0 6px 25px #231b3929;
-    color: #352f41;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 12px max(20px, var(--member-reserve, 0px)) 14px 20px;
     font-size: 14px;
-    line-height: 20px;
+    color: var(--admin-field-placeholder);
 }
-.roster-filter[data-expanded='true'] {
-    overflow: auto;
-    max-height: calc(100dvh - 16px);
-}
-.roster-filter[data-expanded='false']::before {
-    content: '';
-    position: absolute;
-    width: 12px;
-    height: 12px;
-    bottom: -5px;
-    left: var(--pointer);
-    transform: translateX(-50%) rotate(45deg);
-    border-radius: 2px;
-    background: white;
-}
-.roster-filter[data-below='true']::before {
-    bottom: auto;
-    top: -5px;
-}
-.roster-trigger,
 .roster-choice > button {
     background: #fff;
     border: 1px solid #d9d9d9;
@@ -308,83 +300,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    height: 32px;
+    height: var(--admin-field-height);
     color: #383349;
     font: inherit;
     cursor: pointer;
 }
-.roster-trigger span:first-child {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.roster-trigger .anticon,
-.roster-trigger[data-empty='true'] {
-    color: #b7b7b7;
-}
-.roster-trigger:hover,
 .roster-choice > button:hover {
-    border-color: #7952b3;
-}
-.roster-lookup {
-    position: relative;
-}
-.roster-lookup input {
-    border-radius: 8px;
-    padding: 5px 31px 5px 10px;
-    font: inherit;
-    width: 100%;
-    height: 34px;
-    border: 1px solid #ddd8e6;
-    color: #383349;
-    background: white;
-}
-.roster-lookup input:focus {
-    outline: none;
-    border-color: #75539d;
-    box-shadow: 0 0 0 2px #76569c29;
-}
-.roster-lookup .anticon {
-    position: absolute;
-    right: 10px;
-    top: 9px;
-    color: #aaa4b2;
-    pointer-events: none;
-}
-.roster-options {
-    overflow: auto;
-    max-height: min(252px, 45vh);
-    margin: 8px -4px 0;
-    padding: 0 3px;
-}
-.roster-options .ant-checkbox-wrapper {
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    padding: 6px 9px;
-    min-height: 34px;
-    border-radius: 6px;
-    box-sizing: border-box;
-}
-.roster-options label:hover {
-    background: #f6f4fa;
-}
-.roster-options label:has(:checked) {
-    color: #574387;
-    background: #f3f0fc;
-}
-.filter-actions {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid #eeeaf4;
-}
-.filter-actions button:first-child {
-    color: #66508f;
-    padding: 0 6px;
+    border-color: var(--admin-button-hover);
 }
 .roster-choice {
     position: relative;
@@ -488,7 +410,6 @@
 .roster-batch .roster-choice [role='listbox'] {
     line-height: 22px;
 }
-.roster-filter .ant-btn,
 .roster-batch .ant-btn {
     height: 32px;
     border-radius: 8px;

@@ -1,6 +1,6 @@
 /* V21 共享列表与详情的页头位置，表格在窄屏独立横滚。 */
 .cl-page {
-    padding-top: 4px;
+    padding-top: 3px;
     min-width: 0;
     color: #27314b;
     font-size: 14px;
@@ -32,7 +32,7 @@
     margin-left: auto;
 }
 .cl-heading .cl-actions .ant-btn[data-learning-primary] {
-    height: 32px;
+    height: var(--admin-control-height);
     padding-inline: 13px;
     box-shadow: none;
 }
@@ -74,16 +74,49 @@
     padding: 4px 8px;
 }
 .cl-grid {
+    scroll-padding-inline-end: var(--cl-reserve, 0px);
+    container-type: inline-size;
     min-width: 0;
     overflow: auto;
     scrollbar-width: thin;
     border-radius: 10px 10px 0 0;
 }
 .cl-grid table {
+    /* 选择、序号、名称起点和其余五列的内容共 346px。名称左对齐，仅分配半份余量。 */
+    --cl-gap: (max(960px, 100cqw) - 346px - var(--cl-title-width) - var(--cl-route-width) - var(--cl-reserve, 0px)) /
+        6.5;
     width: 100%;
     border-spacing: 0;
     table-layout: fixed;
-    min-width: 940px;
+    min-width: 960px;
+}
+.cl-col-pick {
+    width: 44px;
+}
+.cl-col-index {
+    width: 52px;
+}
+.cl-col-name {
+    width: calc(8px + var(--cl-title-width) + var(--cl-gap) * 0.5);
+}
+.cl-col-level,
+.cl-col-state {
+    width: calc(80px + var(--cl-gap));
+}
+.cl-col-chapter {
+    width: calc(26px + var(--cl-gap));
+}
+.cl-col-task {
+    width: calc(28px + var(--cl-gap));
+}
+.cl-col-owner {
+    width: calc(var(--cl-route-width) + var(--cl-gap));
+}
+.cl-col-action {
+    width: calc(28px + var(--cl-gap) + var(--cl-reserve, 0px));
+}
+.cl-grid :is(th, td):last-child {
+    padding-inline-end: calc(8px + var(--cl-reserve, 0px));
 }
 .cl-grid td,
 .cl-grid th {
@@ -142,23 +175,55 @@
     color: var(--admin-accent);
 }
 .cl-grid .cl-switch {
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: 6px;
     min-height: 32px;
     min-width: 40px;
 }
-.cl-grid .cl-switch:hover {
-    text-decoration: underline;
+.cl-grid .cl-switch:is(:hover, :focus-visible) {
+    border-color: currentColor;
+    background: white;
+}
+.cl-source {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    color: #69738c;
+}
+.cl-source > span {
+    color: #92570b;
+}
+.cl-affiliation {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.cl-grid .admin-reference[aria-expanded='false'] {
+    max-inline-size: min(100%, calc(var(--cl-route-width) + 26px));
+}
+.cl-grid .admin-one-reference {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.cl-affiliation small {
+    display: block;
+    color: #92570b;
+    font-size: 12px;
+}
+.cl-pending {
+    background: #fff2da;
+    color: #8c4d0a;
 }
 .cl-tag {
-    display: inline-block;
-    border-radius: 5px;
-    font-size: 13px;
-    padding: 3px 8px;
-    line-height: 19px;
     background: #f1ebfa;
     color: #745399;
 }
 .cl-paging {
     padding: 14px 20px;
+    padding-inline-end: calc(20px + var(--cl-reserve, 0px));
     color: #73768b;
 }
 .cl-review {

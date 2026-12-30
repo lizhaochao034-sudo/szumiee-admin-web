@@ -1,7 +1,7 @@
 // 资料详情、编辑与文件替换。内容版本和资料信息分别保存。
 import { App, Button } from 'antd';
 import { ArrowLeftOutlined, DownloadOutlined, EditOutlined, ReloadOutlined, SwapOutlined } from '@ant-design/icons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AdminModal } from '../../../shared/AdminModal';
 import { usePageLeave } from '../../../shared/usePageLeave';
 import {
@@ -88,9 +88,20 @@ function Preview({ file }: { file: LibraryFile }) {
     );
 }
 
-function Details({ file, path, refresh }: { file: LibraryFile; path: Folder[]; refresh: () => void }) {
+function Details({
+    file,
+    path,
+    refresh,
+    expanded,
+    toggle,
+}: {
+    file: LibraryFile;
+    path: Folder[];
+    refresh: () => void;
+    expanded: boolean;
+    toggle: (next: boolean) => void;
+}) {
     const uses = file.course_usages;
-    const [expanded, toggle] = useState(false);
     const others = file.references.filter(
         (ref) => ref.kind !== 'course' || !uses?.some((use) => use.course_id === ref.target_id),
     );
@@ -181,14 +192,24 @@ type Props = {
     canWrite: boolean;
     close: () => void;
     changed: () => void;
+    relocated: (target: Folder[], file: LibraryFile) => void;
     remove: (file: LibraryFile, dirty: boolean) => void;
 };
 
 // 读取失败可重试。切换状态、关闭弹窗或离开页面时取消旧读取。
-export function DocumentDialog({ initial, canWrite, close, changed, remove }: Props) {
+export function DocumentDialog({ initial, canWrite, close, changed, relocated, remove }: Props) {
     const [rev, readAgain] = useState(0);
     const [current, setCurrent] = useState<{ file: LibraryFile; path: Folder[] }>();
     const [edit, editing] = useState(false);
+    const [expanded, toggle] = useState(false);
+    const content = useRef<HTMLDivElement>(null);
+    const detailTop = useRef(0);
+
+    // 详情与编辑共用一个弹窗滚动容器。编辑从头开始，返回时恢复详情阅读位置。
+    useLayoutEffect(() => {
+        const body = content.current?.closest('.ant-modal-body');
+        if (body) body.scrollTop = edit ? 0 : detailTop.current;
+    }, [edit]);
     const [fields, set] = useState({ title: '', description: '', path: [] as Folder[] });
     const chooser = useRef<HTMLInputElement>(null);
     const [candidate, pick] = useState<{ file: File; error?: string }>();
@@ -293,7 +314,8 @@ export function DocumentDialog({ initial, canWrite, close, changed, remove }: Pr
         // 信息保存只更新元数据。候选文件仍由管理员单独确认替换。
         if (!replacement) editing(false);
         void message.success('资料信息已保存');
-        changed();
+        if (saved.folder_id !== file.folder_id) relocated(fields.path, saved);
+        else changed();
     }
     async function replace() {
         if (!file || !current || !replacement || candidate?.error) return;
@@ -357,6 +379,7 @@ export function DocumentDialog({ initial, canWrite, close, changed, remove }: Pr
                                         path: current.path,
                                         description: current.file.description ?? '',
                                     });
+                                    detailTop.current = content.current?.closest('.ant-modal-body')?.scrollTop ?? 0;
                                     editing(true);
                                     show('');
                                 }
@@ -377,71 +400,78 @@ export function DocumentDialog({ initial, canWrite, close, changed, remove }: Pr
                 )
             }
         >
-            {current && file ? (
-                edit ? (
-                    <div className="zl-fields">
-                        <Metadata fields={fields} set={set} disabled={disabled} />
-                        <div className="zl-field zl-file-content">
-                            <h3>文件内容</h3>
-                            <span className="zl-muted">
-                                支持任意文件格式，单个文件须大于 0 B 且不超过 10 MiB。替换会创建新版本。
-                            </span>
-                            <FileCard file={file} editing>
-                                <Button
-                                    icon={<SwapOutlined />}
-                                    disabled={disabled}
-                                    onClick={() => chooser.current?.click()}
-                                >
-                                    {replacement ? '重新选择' : '替换文件'}
-                                </Button>
-                                <FileInput
-                                    disabled={disabled}
-                                    inputRef={chooser}
-                                    label={replacement ? '重新选择' : '替换文件'}
-                                    pick={(next, error) => {
-                                        setMatching(undefined);
-                                        pick({ file: next, error });
-                                        show('');
-                                    }}
-                                />
-                            </FileCard>
-                            {replacement && (
-                                <div className="zl-pending-file">
-                                    <FileCard file={replacement} />
-                                    {candidate?.error && <span role="alert">{candidate.error}</span>}
-                                    {sameName && <small>文件名与已有资料相同，请核对内容后再替换。</small>}
-                                    <div className="zl-replace-actions">
-                                        <Button
-                                            disabled={busy}
-                                            onClick={() => {
-                                                pick(undefined);
-                                                setMatching(undefined);
-                                                show('');
-                                            }}
-                                        >
-                                            取消替换
-                                        </Button>
-                                        <Button
-                                            danger
-                                            disabled={disabled || !!candidate?.error}
-                                            onClick={() => confirmReplacement(true)}
-                                        >
-                                            确认替换
-                                        </Button>
+            <div ref={content}>
+                {current && file ? (
+                    edit ? (
+                        <div className="zl-fields">
+                            <Metadata fields={fields} set={set} disabled={disabled} />
+                            <div className="zl-field zl-file-content">
+                                <h3>文件内容</h3>
+                                <span className="zl-muted">
+                                    支持任意文件格式，单个文件须大于 0 B 且不超过 10 MiB。替换会创建新版本。
+                                </span>
+                                <FileCard file={file} editing>
+                                    <Button
+                                        icon={<SwapOutlined />}
+                                        disabled={disabled}
+                                        onClick={() => chooser.current?.click()}
+                                    >
+                                        {replacement ? '重新选择' : '替换文件'}
+                                    </Button>
+                                    <FileInput
+                                        disabled={disabled}
+                                        inputRef={chooser}
+                                        label={replacement ? '重新选择' : '替换文件'}
+                                        pick={(next, error) => {
+                                            setMatching(undefined);
+                                            pick({ file: next, error });
+                                            show('');
+                                        }}
+                                    />
+                                </FileCard>
+                                {replacement && (
+                                    <div className="zl-pending-file">
+                                        <FileCard file={replacement} />
+                                        {candidate?.error && <span role="alert">{candidate.error}</span>}
+                                        {sameName && <small>文件名与已有资料相同，请核对内容后再替换。</small>}
+                                        <div className="zl-replace-actions">
+                                            <Button
+                                                disabled={busy}
+                                                onClick={() => {
+                                                    pick(undefined);
+                                                    setMatching(undefined);
+                                                    show('');
+                                                }}
+                                            >
+                                                取消替换
+                                            </Button>
+                                            <Button
+                                                danger
+                                                disabled={disabled || !!candidate?.error}
+                                                onClick={() => confirmReplacement(true)}
+                                            >
+                                                确认替换
+                                            </Button>
+                                        </div>
                                     </div>
-                                </div>
-                            )}
+                                )}
+                            </div>
                         </div>
-                    </div>
+                    ) : (
+                        <Details
+                            file={file}
+                            path={current.path}
+                            refresh={refresh}
+                            expanded={expanded}
+                            toggle={toggle}
+                        />
+                    )
+                ) : issue ? (
+                    <Button onClick={refresh}>刷新</Button>
                 ) : (
-                    <Details file={file} path={current.path} refresh={refresh} />
-                )
-            ) : issue ? (
-                <Button onClick={refresh}>刷新</Button>
-            ) : (
-                '加载中…'
-            )}
-
+                    '加载中…'
+                )}
+            </div>
             {issue && <div role="alert">{issue}</div>}
             {confirming && file && replacement && (
                 <AdminModal

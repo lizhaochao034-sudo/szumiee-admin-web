@@ -100,6 +100,10 @@ export type CourseRef = {
     sharedVersionNumber?: number;
     sharedVersionName?: string;
     prerequisite_id: string | null;
+    // 仅用于展示与本地试排。课程标识在副本未落库前只用于只读定位源课程。
+    prerequisitesUnknown?: boolean;
+    plannedPrerequisites?: string[];
+    copySource?: string;
 };
 /** 路线阶段等级的固定顺序，阶段排序与等级选择都按该顺序进行。 */
 export const STAGE_LEVELS = ['初阶', '中阶', '高阶'] as const;

@@ -2,9 +2,11 @@
 body :is(button, a)[data-admin-back],
 body :is(header, div):has(> [data-admin-back]) > button,
 body header[class*='taskHeader']:has(> [data-admin-back]) .ant-btn {
-    height: 32px !important;
-    min-height: 32px !important;
+    height: var(--admin-control-height, 34px) !important;
+    min-height: var(--admin-control-height, 34px) !important;
     box-sizing: border-box;
+    border-radius: var(--admin-control-radius, 9px);
+    line-height: 22px;
     font-size: 14px !important;
     padding-block: 0 !important;
 }
@@ -22,19 +24,19 @@ body :is(button, a)[data-admin-back] {
     white-space: nowrap;
 }
 body :is(button, a)[data-admin-back]:not(:disabled) {
-    color: rgba(0, 0, 0, 0.88);
+    color: #222;
 }
 body :is(button, a)[data-admin-back] .anticon {
     font-size: 14px;
     color: inherit;
 }
 body :is(button, a)[data-admin-back]:not(:disabled):is(:hover, :active, :focus-visible) {
-    color: #81689c !important;
-    border-color: #81689c !important;
+    color: var(--admin-button-hover, #7952b3) !important;
+    border-color: var(--admin-button-hover, #7952b3) !important;
     background: white;
     text-decoration: none;
 }
 body [data-admin-back]:focus-visible {
-    outline: 2px solid #81689c;
+    outline: 2px solid var(--admin-button-hover, #7952b3);
     outline-offset: 2px;
 }

@@ -1,3 +1,5 @@
+import { isLearningPrototypePreview } from './previewMode';
+import { LearningInsights } from './insights/LearningInsights';
 import { DownloadOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, Button, Input, Modal, Select, Table } from 'antd';
 import { Link } from 'react-router';
@@ -15,6 +17,11 @@ import { useProgressRoster } from './roster/useProgressRoster';
 
 /** 展示真实学习名单，原型预览使用单独的演示名单和统计。 */
 export default function ProgressRoster() {
+    return isLearningPrototypePreview() ? <PreviewRoster /> : <LearningInsights path={learningProgressPath} />;
+}
+
+// 旧展示原型仅由已有的预览标记启动，正式请求失败不会回落到演示数据。
+function PreviewRoster() {
     const {
         params,
         demo,

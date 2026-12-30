@@ -27,7 +27,8 @@ type Audit = Pick<ReleasedCourse, 'expected' | 'learning' | 'completed' | 'compl
 };
 type Result = { data: Audit } | { error: string };
 
-function AuditContents({ data }: { data: Audit }) {
+// 群体页和既有核对入口共享相同的六组记录。
+export function AuditContents({ data, reviewOnly = false }: { data: Audit; reviewOnly?: boolean }) {
     const expected = data['expected'];
     const completed = data['completed'];
     const percent = data['completion_percent'];
@@ -40,7 +41,7 @@ function AuditContents({ data }: { data: Audit }) {
 
     return (
         <>
-            <p>完成率 = 已学完 ÷ 应学。完成比例：{proportion}。</p>
+            {!reviewOnly && <p>完成率 = 已学完 ÷ 应学。完成比例：{proportion}。</p>}
             {groups.map(([key, label]) => {
                 const entries = data['groups'][key];
                 const count =
@@ -49,7 +50,8 @@ function AuditContents({ data }: { data: Audit }) {
                 return (
                     <section key={key}>
                         <h3>
-                            {label} · {count == null ? '—' : count + ' 人'}
+                            {reviewOnly && key === 'expected' ? '名单返回' : label} ·{' '}
+                            {count == null ? '—' : count + ' 人'}
                         </h3>
                         {entries == null ? (
                             <p>名单暂不可用</p>

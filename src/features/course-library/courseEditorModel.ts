@@ -208,3 +208,14 @@ export function coursePayload(content: CourseContent): CourseContent {
         ),
     };
 }
+
+// 仅供已单独显示顺序号的标题使用，编辑、导入和提交保留原名。正文中的章号不参与替换。
+export function chapterHeading(name: string) {
+    const prefix = /^第\s*[0-9０-９零〇一二三四五六七八九十百千两]+\s*章(?:[\s、.．:：·—-]+|$)/u;
+    return name.trim().replace(prefix, '') || '未命名章节';
+}
+
+// 同名路线仍以 route_id 区分。仅显示名称时优先采用当前草稿。
+export function routeLabel(row: RouteRecord) {
+    return row['draft']?.['name'] || row['published']?.['name'] || '未命名路线';
+}

@@ -54,8 +54,8 @@
             --control-radius: 9px;
             --control-padding: 10px;
         }
-        &:is(.lr-route-choice) {
-            --control-height: 32px;
+        &:is(.lr-route-choice, .admin-quick-filter) {
+            --control-height: var(--admin-control-height);
             --control-radius: 9px;
             --control-padding: 14px;
         }

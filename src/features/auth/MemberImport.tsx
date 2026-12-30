@@ -336,7 +336,7 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
             : '点击单元格填写，或导入 Excel 名单（.xlsx）';
     const backButton = (
         <button data-act="back" disabled={busy} onClick={back}>
-            <ArrowLeftOutlined />
+            <ArrowLeftOutlined aria-hidden="true" />
             返回成员管理
         </button>
     );
@@ -421,7 +421,7 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                                         focus(id + '-0');
                                     }}
                                 >
-                                    <PlusOutlined />
+                                    <PlusOutlined aria-hidden="true" />
                                     添加行
                                 </button>
                                 <button
@@ -430,7 +430,7 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                                     disabled={!picked.length || busy}
                                     onClick={() => remove(picked)}
                                 >
-                                    <DeleteOutlined />
+                                    <DeleteOutlined aria-hidden="true" />
                                     删除行
                                 </button>
                             </>
@@ -444,7 +444,7 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                                     : setNotice('请先填写成员名单')
                             }
                         >
-                            <DownloadOutlined />
+                            <DownloadOutlined aria-hidden="true" />
                             导出
                         </button>
                         {!frozen && (
@@ -455,11 +455,11 @@ export function MemberImport({ initialScope, close, refresh }: Props) {
                                     disabled={busy}
                                     onClick={() => file.current?.click()}
                                 >
-                                    <UploadOutlined />
+                                    <UploadOutlined aria-hidden="true" />
                                     导入
                                 </button>
                                 <button data-act="template" disabled={busy} onClick={() => exportMembers([])}>
-                                    <FileExcelOutlined />
+                                    <FileExcelOutlined aria-hidden="true" />
                                     获取模板
                                 </button>
                                 <input

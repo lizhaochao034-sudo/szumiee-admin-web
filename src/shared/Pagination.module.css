@@ -59,12 +59,12 @@
     outline-offset: 1px;
 }
 
-:global(main[data-v17]) .pagination,
-:global(body:has(main[data-v17]) .ant-modal-body) .pagination {
+:global(main[data-page-width]) .pagination,
+:global(body:has(main[data-page-width]) .ant-modal-body) .pagination {
     gap: 8px;
     button {
-        min-width: 32px;
-        min-height: 32px;
+        min-width: var(--admin-compact-height);
+        min-height: var(--admin-compact-height);
         border-radius: 9px;
         font-size: 14px;
     }

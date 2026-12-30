@@ -121,7 +121,10 @@ export default function AdminLayout() {
     const ask = useAdminConfirm();
     const wide = useWideLayout();
     const learningProgress = current?.page.path === '/learning/progress';
-    const organization = new URLSearchParams(location.search).get('organization');
+    const params = new URLSearchParams(location.search);
+    const groupProgress = learningProgress && !current?.detailTitle && params.get('view') === 'group';
+    const organization = params.get('organization');
+    const recycle = current?.page.path === '/documents' && params.get('view') === 'recycle';
     const departmentDetail = current?.page.path === '/people/departments' && organization?.startsWith('department:');
     const prototypePreview = learningProgress && isLearningPrototypePreview();
     const [previewInfo, setPreviewInfo] = useState<'todos' | 'guide'>();
@@ -144,7 +147,15 @@ export default function AdminLayout() {
         learningProgress || departmentDetail
             ? [
                   { title: <Link to={dashboardPath}>管理后台</Link> },
-                  { title: departmentDetail ? '部门人员' : (current?.detailTitle ?? current?.page.title) },
+                  {
+                      title: departmentDetail
+                          ? '部门人员'
+                          : groupProgress
+                            ? '群体学习进度'
+                            : current?.detailTitle && learningProgress
+                              ? '学员学习详情'
+                              : current?.page.title,
+                  },
               ]
             : current
               ? [
@@ -152,6 +163,7 @@ export default function AdminLayout() {
                     ...current.parents.map((title) => ({ title })),
                     { title: current.page.title },
                     ...(current.detailTitle ? [{ title: current.detailTitle }] : []),
+                    ...(recycle ? [{ title: '回收站' }] : []),
                 ]
               : [{ title: <Link to={dashboardPath}>管理后台</Link> }, { title: '页面不存在' }];
 
@@ -334,6 +346,7 @@ export default function AdminLayout() {
                 <div ref={scroll} data-admin-scroll="" className={styles.content}>
                     <main
                         data-v17={
+                            (learningProgress && !prototypePreview) ||
                             ['/learning/routes', '/people/members', codesPath, '/documents'].includes(location.pathname)
                                 ? ''
                                 : undefined

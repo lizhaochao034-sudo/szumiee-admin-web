@@ -65,21 +65,3 @@ export type ArrangementProps = {
 export function stageName(stage: Stage) {
     return stage.level;
 }
-
-/**
- * 清除指向已移除课程的前置依赖。
- *
- * @param stages 需要保留的阶段。
- * @param removedIds 已移除的课程标识集合。
- * @returns 清理依赖后的阶段列表。
- */
-export function clearPrerequisites(stages: Stage[], removedIds: Set<string>) {
-    return stages.map((stage) => ({
-        ...stage,
-        courses: stage.courses.map((ref) =>
-            ref.prerequisite_id !== null && removedIds.has(ref.prerequisite_id)
-                ? { ...ref, prerequisite_id: null }
-                : ref,
-        ),
-    }));
-}

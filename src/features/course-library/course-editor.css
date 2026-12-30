@@ -60,7 +60,7 @@
     box-shadow: none;
 }
 .ce-panel[data-editing='false'] .ce-summary .ant-btn-primary {
-    height: 32px;
+    height: var(--admin-control-height);
 }
 .ce-body {
     min-width: 0;
@@ -95,7 +95,7 @@
     padding: 8px 14px 14px;
     gap: 12px 24px;
 }
-.ce-fields label {
+.ce-fields :is(label, .ce-affiliation) {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -104,7 +104,8 @@
     overflow-wrap: anywhere;
     line-height: 22px;
 }
-.ce-fields label > span:not([class]) {
+.ce-fields label > span:not([class]),
+.ce-affiliation > :last-child {
     white-space: pre-wrap;
     color: #46516a;
 }
@@ -118,7 +119,7 @@
 .ce-panel[data-editing='true'] .ce-basic summary {
     padding-block: 16px 12px;
 }
-.ce-panel[data-editing='true'] .ce-fields label {
+.ce-panel[data-editing='true'] .ce-fields :is(label, .ce-affiliation) {
     gap: 6px;
 }
 .ce-panel[data-editing='true'] .ce-basic .ce-fields {
@@ -274,7 +275,7 @@
     padding-top: 9px;
     gap: 20px;
 }
-.ce-panel[data-editing='true'] .ce-chapter + .ce-fields label {
+.ce-panel[data-editing='true'] .ce-chapter + .ce-fields :is(label, .ce-affiliation) {
     gap: 8px;
 }
 .ce-body > section[aria-label='本章任务'] .admin-fold-item summary {
@@ -398,8 +399,10 @@ main[data-v17] :is(.ce-jobs, .ce-chapters) .ant-empty {
     font-size: 21px;
 }
 .ce-review-grid {
-    max-height: min(34dvh, 280px);
     overflow: auto;
+}
+.ce-review-grid:not(.ce-picker) {
+    max-height: min(34dvh, 280px);
 }
 .ce-review-grid table {
     border-collapse: collapse;
@@ -415,7 +418,7 @@ main[data-v17] :is(.ce-jobs, .ce-chapters) .ant-empty {
 .ce-review-grid :is(th, td):nth-child(2) {
     text-align: left;
 }
-.ce-review-grid th:last-child {
+.ce-review-grid:not(.ce-picker) th:last-child {
     width: 55%;
 }
 .ce-review-grid :is(th, td) {
@@ -460,7 +463,7 @@ main[data-v17] .ce-panel .ce-basic textarea.ant-input {
 .ce-reuse.ant-radio-group {
     display: block;
     margin: 14px 0;
-    max-height: min(252px, 42dvh);
+    max-height: min(304px, 42dvh);
     font-size: 14px;
     overflow: auto;
     overscroll-behavior: contain;
@@ -473,8 +476,8 @@ main[data-v17] .ce-panel .ce-basic textarea.ant-input {
     gap: 8px;
     margin: 0;
     min-width: 490px;
-    padding: 9px 10px;
-    min-height: 47px;
+    padding: 10px;
+    min-height: 64px;
     border-bottom: 1px solid #efeaf6;
 }
 .ce-reuse .ant-radio-wrapper:hover,
@@ -640,4 +643,36 @@ body .ant-modal .ce-job-fields textarea.ant-input {
 }
 .ce-reuse + .ce-copy {
     margin: 0;
+}
+
+.ce-task-nature {
+    width: 100%;
+}
+.ce-affiliation .admin-one-reference {
+    white-space: normal;
+}
+.ce-import-dialog .ce-drop {
+    font: inherit;
+    font-weight: 500;
+    padding: 16px;
+    gap: 6px;
+    color: #413657;
+    background: #faf9fe;
+    border-color: #bcb0d6;
+}
+.ce-import-dialog .ce-drop > .anticon {
+    font-size: 24px;
+    color: #69509f;
+}
+.ce-import-dialog .ce-drop small {
+    color: #69748e;
+    font-weight: 400;
+    line-height: 1.5714;
+}
+.ce-import-hint {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5714;
+    color: #665b7f;
+    overflow-wrap: anywhere;
 }

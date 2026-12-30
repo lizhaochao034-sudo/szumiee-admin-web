@@ -71,12 +71,15 @@ npm run start -- --port 5173
 
 ## 页面与操作流程
 
-管理后台沿用公共布局计划 V2。学习工作区、成员管理、账号编码和资料管理采用通用组件规范 V1.7，共用搜索、筛选、弹窗键盘操作和未保存修改提示。座位表管理与账号编码管理分别是一级菜单。页面入口和写入操作受当前会话、`write_capabilities` 及学习模块能力约束。
+管理后台沿用公共布局计划 V2。学习工作区、成员管理、账号编码和资料管理的公共控件按通用组件规范 V1.8 维护，资料页面的专用控件遵循专项 V1.1，共用搜索、筛选、弹窗键盘操作和未保存修改提示。座位表管理与账号编码管理分别是一级菜单。页面入口和写入操作受当前会话、`write_capabilities` 及学习模块能力约束。
 
 | 页面 | 登录后的路径 | 常用操作 |
 | --- | --- | --- |
-| 学习路线 V21 | `/learning/routes` | 搜索和切换路线、编排阶段与课程、维护适用成员、保存草稿、发布或归档 |
-| 课程库 V21 | `/learning/routes?view=courses` | 筛选和批量启停、按组沿用已有课程、维护章节、任务、资料和大作业 |
+| 学习路线 V23 | `/learning/routes` | 搜索和切换路线、编排阶段与课程、维护适用成员、保存草稿、发布或归档 |
+| 课程库 V23 | `/learning/routes?view=courses` | 筛选和批量启停、按组沿用已有课程、维护章节、任务、资料和大作业 |
+| 学习情况 V17 | `/learning/progress` | 按路线和院校查看概况，筛选并行课程、助教和成员，预览集体与勾选名单 |
+| 群体学习进度 | `/learning/progress?view=group` | 按阶段和课程核对当前版本应学名单、筛选分组、进入个人详情 |
+| 个人学习情况 | `/learning/progress/students/:id` | 核查路线进度、任务、事件和历史版本，导出个人 CSV，按权限办理教师确认 |
 | 成员管理 | `/people/members` | 搜索、组合筛选、逐项移除条件、编辑成员和批量导入。修改导入单元格时保留其他字段的错误提示 |
 | 账号编码管理 V2 | `/people/codes` | 有业务管理权限的账号可查看学校、专业编码规则并预览十位账号 |
 | 资料管理 V7 | `/documents` | 进入目录、跨目录搜索、上传、查看引用、编辑、替换、下载、批量移动和查看回收站入口 |
@@ -102,7 +105,8 @@ npm run start -- --port 5173
 | 范围 | 当前行为 |
 | --- | --- |
 | [账号编码服务](src/features/account-codes/codeService.ts) | 学校与专业编码的读写、启停和关联人数待接入。十位账号由入学年份后两位、三位学校编码、两位专业编码和三位学生序号组成。预览不占号，示例不保存为真实配置。 |
-| 学习路线与课程库 | 前置课程、课程资料的 Word 上传、课程资料单项说明、章节资料整组说明，以及章节文件的自定义名称和说明仍待接入。其他支持的字段可正常提交。 |
+| 学习路线与课程库 | 多前置、跨线独立复制及汇报要求仅供本地预演。保存前须撤销预演项。所属路线取已读引用。课程资料的 Word 上传、课程资料单项说明、章节资料整组说明，以及章节文件的自定义名称和说明仍待接入。其他支持的字段可正常提交。 |
+| 学习情况 | 旧接口可用时按已发布版本核对。逐课汇报和结课六态、逐人开放原因、成套工作簿和管理员直接通过待授权接入。缺少数据时显示缺项或提示，评审样本只在测试中使用。 |
 | 资料关联 | 缺少所属学习路线名称时显示「待接入」。已返回的课程和使用位置可正常查看。 |
 | [回收站服务](src/features/engagement/library/recycle.ts) | 数量、清单、完整引用检查、移入回收站、还原、彻底删除和清空待接入。当前页面提示已知引用，未接入服务时禁用执行，不调用旧归档接口代替删除。 |
 
@@ -124,19 +128,29 @@ src/
 │   │   ├── CodePage.tsx         列表、筛选、编辑和启停
 │   │   └── codeService.ts       编码配置服务的预留边界
 │   ├── learning-data/           共享学习数据读取与写入
+│   │   ├── columnWidths.ts      课程库和学习名单的常用字宽估计
+│   │   ├── LearningLabels.tsx   必做、选做、未知与汇报标识
+│   │   ├── routeDraftRelations.ts 前置试排与写入边界
 │   │   ├── sharedCourseRepository.ts 共享学习请求与仓库接口
 │   │   ├── sharedCourseVersions.ts    课程保存、可用内容及历史快照读取
 │   │   └── sharedLearningSnapshot.ts 路线与课程快照读取及草稿转换
 │   ├── learning-routes/         路线编排、适用成员、归档和发布
+│   │   ├── courseSelection.ts   选课来源和复制顺序预览
 │   │   ├── RouteArrangement.tsx 阶段、课程与详情三栏
 │   │   └── hooks/useRouteMembers.ts  按账号合并名单和转入移出变更
 │   ├── course-library/          课程、章节、任务、资料与大作业
+│   │   ├── CourseAffiliation.tsx 当前和已发布引用的展示
 │   │   ├── SharedCourseCatalog.tsx 目录、引用与启停
 │   │   ├── SharedCourseDetails.tsx 课程及单章编辑
 │   │   ├── NewStandaloneCourse.tsx 新建和中断恢复
 │   │   ├── courseSave.ts        正文提交、回读和可用状态确认
 │   │   └── assignmentDrafts.ts  作业暂存、沿用与逐项提交
 │   ├── learning-progress/       学习名单、详情与统计
+│   │   ├── insights/              V17 主名单、群体和个人视图
+│   │   │   ├── useInsights.ts     名单、路由筛选与选择恢复
+│   │   │   ├── courseFacts.ts     逐人逐版本的状态与计数校验
+│   │   │   ├── learningActions.ts 可选读取、导出和直接通过能力
+│   │   │   └── learningWorkbook.ts 三类工作簿范围及数据检验
 │   │   ├── ProgressReport.tsx      正式课程完成情况与报名明细
 │   │   └── ReleasedCourseAudit.tsx 发布课程人数与名单核对
 │   ├── organizations/           部门、训练营、助教任期及课程与教室分工
@@ -186,6 +200,9 @@ src/
     ├── Pagination.tsx             列表分页条
     ├── http/client.ts             同源请求前缀、Cookie 与错误体解析
     ├── http/fileContent.ts        二进制响应头、附件长度与浏览器下载
+    ├── useTableSpace.ts           表格可用空间与内容间距
+    ├── workbook.ts                成员与学习工作簿的单元格和表格
+    ├── packageWorkbook.ts         工作簿文件打包
     ├── crc32.ts                   课程工作簿及证书归档共用的条目校验
     ├── useAbortableQuery.ts       按查询键取消过期响应的读取钩子
     └── useLatestRead.ts           事件及写后 GET 的取消与结果归属
@@ -232,7 +249,7 @@ docs/
 | learning-routes/SharedRouteManagement.tsx | hooks/useSharedRouteManagement 协调草稿、发布与路线切换，routeManagement/model 保存工作区类型 |
 | certifications/CertificationPage.tsx | applications 放申请列表、筛选、材料、审核详情与公共选项 |
 | engagement/LibraryPage.tsx | library/useLibrary 协调当前目录、搜索和选择。library/Rows 提供列表摘要与关联展示，操作弹窗按职责分开 |
-| learning-progress/ProgressRoster.tsx | roster 放名单查询、筛选、统计展示与分页模型 |
+| learning-progress/ProgressRoster.tsx | insights 放正式名单、路线统计、群体页、学员详情、导出预览和选择记忆。roster 保留样例数据视图 |
 
 维护时从入口追踪到对应状态和子组件。共享课程作业由编排中的 CourseDetail 复用。
 
@@ -258,6 +275,7 @@ npm run test:e2e -- -c playwright.preview.config.ts \
 | 隔离测试 | 核对内容 |
 | --- | --- |
 | `account-codes`、`member-enrollment` | 菜单权限、预留提示、账号预览、录入校验和离开保护 |
+| `learning-v17`、`learning-progress`、`learning-exports` | 学习情况真实读取与样例隔离、同课配对、名单筛选、群体页与个人学习详情 |
 | `learning`、`learning-members` | 路线编排、归档、名单筛选、转入移出和并发检查 |
 | `course-workflow`、`course-recovery` | 单次保存、路线采用、独立发布、失败回读及重试 |
 | `engagement-listing`、`library-download` | 目录分页、搜索定位、引用保护、回收站禁用、预览与下载校验 |

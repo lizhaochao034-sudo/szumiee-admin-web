@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
         ['features/auth/memberWorkbook.ts', 'features/auth/memberWorkbook.ts'],
         ['features/course-library/courseWorkbook', 'features/course-library/courseWorkbook.ts'],
         ['shared/crc32', 'shared/crc32.ts'],
+        ['shared/packageWorkbook', 'shared/packageWorkbook.ts'],
     ] as const;
 
     for (const [url, file] of modules) {

@@ -1,7 +1,19 @@
 /* 公共控件只在管理员区域及对应根层弹窗中使用。 */
 body:has(main[data-page-width]) {
     --admin-field-height: 44px;
-    --admin-search-height: 34px;
+    /* V1.8 统一边框盒。紧凑工具、独立大操作及单元格按用途显式选择。 */
+    --admin-control-height: 34px;
+    --admin-control-radius: 9px;
+    --admin-search-height: var(--admin-control-height);
+    --admin-compact-height: 32px;
+    --admin-large-height: 40px;
+    --admin-tag-width: 80px;
+    --admin-tag-height: 24px;
+    --admin-meta-gap: 16px;
+    --admin-scope-gap: 12px;
+    --admin-related-gap: 8px;
+    --admin-label-gap: 6px;
+    --admin-wrap-gap: 4px;
     --admin-cell-height: 36px;
     --admin-field-bg: #f8fafc;
     --admin-field-text: #27314b;

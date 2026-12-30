@@ -9,7 +9,7 @@
 import { useAdminConfirm } from '../../shared/useAdminConfirm';
 import { useLocalDraft } from '../../shared/AdminDraftScope';
 import { AdminModal } from '../../shared/AdminModal';
-import { Alert, Button, Input, Spin, type InputRef } from 'antd';
+import { Alert, Button, Checkbox, Input, Spin, type InputRef } from 'antd';
 import { AdminSelect } from '../../shared/AdminSelect';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { RouteContent, RouteRecord } from '../learning-data/types';
@@ -45,6 +45,7 @@ export default function CreateRouteDialog({
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
     const [sourceId, setSourceId] = useState('');
+    const [reuse, setReuse] = useState(false);
     // 传入固定期次即共享版入口：期次不可编辑，复制来的课程也不能固定旧版本。
     const shared = fixedPeriod !== undefined;
     const [period, setPeriod] = useState(fixedPeriod ?? '');
@@ -114,7 +115,7 @@ export default function CreateRouteDialog({
      * 课程统一改为数据库引用并清空前置关系。未选择来源时给出一条空的初阶阶段。
      */
     function submit() {
-        if (busy) return;
+        if (busy || (shared && !!sourceId && !reuse)) return;
         setChecked(true);
         if (error) {
             nameInput.current?.focus();
@@ -145,7 +146,9 @@ export default function CreateRouteDialog({
             title="新增学习路线"
             cancelText="取消"
             okText="创建路线"
-            okButtonProps={{ disabled: sourcePending || Boolean(sourceId && selectedSource?.error) }}
+            okButtonProps={{
+                disabled: sourcePending || Boolean(sourceId && (selectedSource?.error || (shared && !reuse))),
+            }}
             onCancel={requestClose}
             onOk={submit}
             keyboard={!busy}
@@ -188,10 +191,21 @@ export default function CreateRouteDialog({
                         aria-label="创建方式"
                         disabled={busy}
                         value={sourceId}
-                        onChange={setSourceId}
+                        onChange={(value) => {
+                            setSourceId(value);
+                            setReuse(false);
+                        }}
                         options={[{ value: '', label: '新建空白路线' }, ...sources]}
                     />
                 </label>
+                {shared && sourceId && (
+                    <div className="lr-copy-note">
+                        <p>独立复制课程、任务和大作业的接口暂未提供。复用安排不带成员与进度。</p>
+                        <Checkbox checked={reuse} onChange={(event) => setReuse(event.target.checked)}>
+                            仅沿用已有课程引用，不复制课程，清空前置设置
+                        </Checkbox>
+                    </div>
+                )}
                 {sourcePending && (
                     <div role="status">
                         <Spin size="small" /> 正在读取复用路线…

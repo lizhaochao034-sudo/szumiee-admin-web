@@ -32,14 +32,15 @@ export function RouteSwitcher({ items, active, draft, disabled, onSelect }: Prop
             >
                 {name}
             </button>
-            <AdminSelect
+            {/* 选择框只负责切换，当前路线始终由左侧按钮显示。 */}
+            <AdminSelect<string>
                 ref={control}
                 className="lr-route-choice"
                 classNames={{ popup: { root: 'lr-route-options' } }}
                 aria-label="路线选择"
                 placeholder={open && !disabled ? '搜索路线名称' : '路线选择'}
                 notFoundContent="无匹配路线"
-                value={undefined}
+                value={null}
                 options={items}
                 open={open && !disabled}
                 onOpenChange={setOpen}

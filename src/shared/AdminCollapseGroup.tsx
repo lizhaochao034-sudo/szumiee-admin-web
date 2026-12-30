@@ -16,11 +16,11 @@ export function AdminCollapseGroup({
     state,
 }: {
     state?: FoldState;
-    items: { id: string; title: string; hint?: string; body: ReactNode }[];
+    items: { id: string; title: ReactNode; hint?: string; body: ReactNode }[];
     defaultExpanded: boolean;
     single?: boolean;
     title: string;
-    hint?: string;
+    hint?: ReactNode;
 }) {
     const local = useState<Record<string, boolean>>({});
     const [overrides, setOverrides] = state ?? local;

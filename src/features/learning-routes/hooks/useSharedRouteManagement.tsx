@@ -1,14 +1,19 @@
 // 协调共享路线读取、编辑、保存和发布操作。
 import { useLocalDraft } from '../../../shared/AdminDraftScope';
 import { useAdminConfirm } from '../../../shared/useAdminConfirm';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CourseRecord, RouteContent, RouteRecord } from '../../learning-data/types';
-import { sharedRoutePublication, type SharedRouteRecipients } from '../../learning-data/sharedRoutePublication';
+import {
+    RoutePublicationUncertain,
+    sharedRoutePublication,
+    type SharedRouteRecipients,
+} from '../../learning-data/sharedRoutePublication';
 import { RouteVersionConflict, courseCreation } from '../../learning-data/sharedCourseRepository';
 import { useAdminSession } from '../../auth/session';
 import { mapCourse } from '../../learning-data/sharedLearningSnapshot';
 import type { SharedCourseDetail } from '../../learning-data/sharedCourseRepository';
 import type { Version } from '../../learning-data/sharedCourseVersions';
+import { referenceUpdates } from '../courseSelection';
 import { type RouteArrangementHandle } from '../RouteArrangement';
 import { type SharedRouteManagementProps, type Editor, type Preview, type Operation } from '../routeManagement/model';
 
@@ -75,27 +80,11 @@ export function useSharedRouteManagement({
         value?: SharedRouteRecipients;
         error?: string;
     }>();
+    const checkPublish = useRef<{ id: string; stamp: string; before?: string | null; message: string } | undefined>(
+        undefined,
+    );
     const [recipientReload, setRecipientReload] = useState(0);
     // 草稿按结构比较判断未保存修改；未应用的编排由 arrangementPending 另行上报。
-    const referenceChanged = Boolean(
-        activeContent()?.stages.some((stage) =>
-            stage.courses.some((item) => {
-                const course = snapshot.courses.find((entry) => entry.course_id === item.course_id);
-                return (
-                    course?.databaseStatus === 'active' &&
-                    !!course.availableNumber &&
-                    course.availableNumber > (item.sharedVersionNumber ?? 0)
-                );
-            }),
-        ),
-    );
-    function activeContent() {
-        return (
-            editor?.content ??
-            (snapshot.routes.find((route) => route.route_id === (selectedRouteId ?? routeId)) ?? snapshot.routes[0])
-                ?.draft
-        );
-    }
     const dirty = editor !== null && JSON.stringify(editor.initial) !== JSON.stringify(editor.content);
     const busy = operation !== null;
     useLocalDraft(false, busy);
@@ -145,6 +134,11 @@ export function useSharedRouteManagement({
             sharedDraftActions && activeRoute.databaseStatus === 'draft' && activeRoute.updated_at && activeRoute.draft,
         );
     const content = editor?.content;
+    const versionNotes = useMemo(
+        () => referenceUpdates(content ?? activeRoute?.draft, snapshot.courses),
+        [content, activeRoute?.draft, snapshot.courses],
+    );
+    const referenceChanged = versionNotes.length > 0;
     // 编辑内容优先于快照，未保存的修改才能持续显示。
     const displayed = content ?? activeRoute?.draft ?? activeRoute?.published;
     const displayedId = editor?.id ?? activeRoute?.route_id;
@@ -216,7 +210,26 @@ export function useSharedRouteManagement({
         void sharedRoutePublication
             .getRecipients(sharedId, controller.signal)
             .then((value) => {
-                if (!controller.signal.aborted) setRecipientResult({ id: sharedId, value });
+                if (controller.signal.aborted) return;
+                setRecipientResult({ id: sharedId, value });
+                const pending = checkPublish.current;
+                if (pending?.id !== sharedId) return;
+                checkPublish.current = undefined;
+                // 回读只能确认服务器当前状态，不把同一草稿的旧快照当做本次写入成功。
+                const changed =
+                    value.published_at &&
+                    value.published_at !== pending.before &&
+                    value.published_updated_at === pending.stamp;
+                setNotice((previous) =>
+                    previous?.text !== pending.message
+                        ? previous
+                        : {
+                              type: 'warning',
+                              text: changed
+                                  ? '已重新核对，本版已发布，请勿重复提交。'
+                                  : '已重新读取名单，仍无法确认本次发布，请核对发布时间和版本后再操作。',
+                          },
+                );
             })
             .catch((error: unknown) => {
                 if (!controller.signal.aborted)
@@ -352,18 +365,27 @@ export function useSharedRouteManagement({
 
         const { id, stamp, revision } = sharedRelease;
         submitLock.current = true;
+        checkPublish.current = undefined;
         setOperation('publish');
         setNotice(null);
         try {
             const value = await sharedRoutePublication.publish(id, stamp, revision);
-            // 缺少发布时间的响应视为异常，不覆盖已有的名单状态。
-            if (!value.published_at) throw new Error('未读取到发布状态。');
             setRecipientResult({ id, value });
             setNotice({ type: 'success', text: '学习路线已发布。' });
         } catch (error) {
             // 只清除本次目标的名单缓存，其他路线已读取的结果保持不变。
             setRecipientResult((result) => (result?.id === id ? undefined : result));
+            // 即使请求瞬间失败、繁忙状态未渲染，也先重读名单再允许再次提交。
+            setRecipientReload((value) => value + 1);
             if (error instanceof RouteVersionConflict) retryDetail?.();
+            if (error instanceof RoutePublicationUncertain) {
+                checkPublish.current = {
+                    id,
+                    stamp,
+                    before: recipientState?.value?.published_at,
+                    message: error.message,
+                };
+            }
             setNotice({
                 type: 'error',
                 text: error instanceof Error ? error.message : '发布失败，请核对当前草稿后重试。',
@@ -571,6 +593,7 @@ export function useSharedRouteManagement({
         staleEditor,
         savedChanges,
         referenceChanged,
+        versionNotes,
         publishBlock,
         canPublish,
         nameMissing,

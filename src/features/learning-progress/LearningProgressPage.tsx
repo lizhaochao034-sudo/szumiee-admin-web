@@ -17,7 +17,7 @@ import {
 import { readProgressRosterFixture } from './progressRosterData';
 import { enrichPrototypeLearner } from './prototypeLearner';
 import ProgressActions from './ProgressActions';
-import StudentProgressActions from './StudentProgressActions';
+import { StudentProfile as SharedProfile } from './insights/StudentProfile';
 import { readSharedStudentProgress } from './progressApi';
 import { isLearningPrototypePreview } from './previewMode';
 import styles from './LearningProgressPage.module.css';
@@ -200,13 +200,9 @@ function StudentProfile({ initial, demo }: { initial: StudentDetail; demo: boole
                 actions={
                     <>
                         <Link data-admin-back="" className={styles.back} to={backLink}>
-                            <ArrowLeftOutlined /> 返回学习情况
+                            <ArrowLeftOutlined /> {params.get('view') === 'group' ? '返回群体学习进度' : '返回学习情况'}
                         </Link>
-                        {demo ? (
-                            <ProgressActions student={student} onChange={setStudent} />
-                        ) : (
-                            <StudentProgressActions student={student} onChange={setStudent} />
-                        )}
+                        <ProgressActions student={student} onChange={setStudent} />
                     </>
                 }
             />
@@ -312,7 +308,7 @@ function StudentRequest({ studentId }: { studentId: string }) {
     const { result, retry } = useRead(load);
     const back = (
         <Link data-admin-back="" to={{ pathname: learningProgressPath, search: params.toString() }}>
-            <ArrowLeftOutlined /> 返回学习情况
+            <ArrowLeftOutlined /> {params.get('view') === 'group' ? '返回群体学习进度' : '返回学习情况'}
         </Link>
     );
     if (!result) return <Spin size="large" aria-label="加载学员详情" />;
@@ -330,6 +326,7 @@ function StudentRequest({ studentId }: { studentId: string }) {
             />
         );
     }
+    if (result.value && !demo) return <SharedProfile path={learningProgressPath} initial={result.value} />;
     return result.value ? (
         <StudentProfile initial={result.value} demo={demo} />
     ) : (

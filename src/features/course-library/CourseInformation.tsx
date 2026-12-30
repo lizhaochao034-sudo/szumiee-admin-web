@@ -1,6 +1,7 @@
 // 课程与独立章节的基本信息表单。空白新课进入时不显示必填错误。
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Input } from 'antd';
+import { reportLabel } from '../learning-data/reportLabel';
 import { AdminSelect } from '../../shared/AdminSelect';
 import { sharedCourseLevels } from '../learning-data/sharedCourseRepository';
 import type { CourseDraft, DraftChapter } from './courseDraftRows';
@@ -11,10 +12,12 @@ export function CourseInformation({
     value,
     disabled,
     change,
+    affiliation,
     expanded,
     validate,
     onExpand,
 }: Fields<CourseDraft> & {
+    affiliation: ReactNode;
     expanded: boolean;
     validate: boolean;
     onExpand: (open: boolean) => void;
@@ -67,6 +70,28 @@ export function CourseInformation({
                         />
                     ) : (
                         <span>{value.level ?? '—'}</span>
+                    )}
+                </label>
+                <div className="ce-affiliation">
+                    <span>所属路线</span>
+                    {affiliation}
+                </div>
+                <label title="当前课程接口未提供汇报要求，试填仅供核对">
+                    汇报要求
+                    {change ? (
+                        <AdminSelect<'none' | 'required'>
+                            aria-label="汇报要求"
+                            placeholder="未提供原值，仅供试填"
+                            value={value.reportTrial}
+                            disabled={disabled}
+                            onChange={(reportTrial) => change({ reportTrial })}
+                            options={[
+                                { value: 'none', label: reportLabel(false) },
+                                { value: 'required', label: reportLabel(true) },
+                            ]}
+                        />
+                    ) : (
+                        <span>{reportLabel()}</span>
                     )}
                 </label>
                 <label>

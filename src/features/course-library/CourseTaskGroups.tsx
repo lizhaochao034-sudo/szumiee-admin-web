@@ -1,5 +1,9 @@
 // 课程和单章共用任务表，按任务标识保留勾选、录入值和错误。
-import { Checkbox, Input } from 'antd';
+import { Input } from 'antd';
+import { AdminSelect } from '../../shared/AdminSelect';
+import { chapterHeading } from './courseEditorModel';
+import { TaskNature } from '../learning-data/LearningLabels';
+import type { TaskRequirement } from '../learning-data/types';
 import { AdminEditableTable } from '../../shared/AdminEditableTable';
 import { AdminCollapseGroup, type FoldState } from '../../shared/AdminCollapseGroup';
 import { emptyTask, invalidTime, newTask, countTasks, type DraftChapter, type DraftTask } from './courseDraftRows';
@@ -22,7 +26,14 @@ export function CourseTaskGroups({ chapters, startIndex = 0, single, change, dis
             defaultExpanded={!!change || !!single}
             state={foldState}
             title={single ? '本章任务' : '章节任务'}
-            hint={single ? undefined : '共 ' + chapters.length + ' 章 · ' + countTasks(chapters) + ' 项任务'}
+            hint={
+                single ? undefined : (
+                    <span className="learning-counts">
+                        <span>共 {chapters.length} 章</span>
+                        <span>{countTasks(chapters)} 项任务</span>
+                    </span>
+                )
+            }
             items={chapters.map((ch, index) => {
                 const title = '第 ' + (startIndex + index + 1) + ' 章';
                 const update = (task: DraftTask, patch: Partial<DraftTask>) =>
@@ -33,7 +44,14 @@ export function CourseTaskGroups({ chapters, startIndex = 0, single, change, dis
                 const label = (i: number) => title + ' 第 ' + (i + 1) + ' 项';
                 return {
                     id: ch.key,
-                    title: single ? '本章任务' : title + '　' + (ch.name || '未命名章节'),
+                    title: single ? (
+                        '本章任务'
+                    ) : (
+                        <span className="admin-related-fields">
+                            <span>{title}</span>
+                            <span>{chapterHeading(ch.name)}</span>
+                        </span>
+                    ),
                     hint: ch.tasks.length + ' 项任务',
                     body: (
                         <AdminEditableTable<DraftTask>
@@ -46,6 +64,7 @@ export function CourseTaskGroups({ chapters, startIndex = 0, single, change, dis
                                     ? {
                                           change: (rows) => change(ch.key, rows),
                                           limit: 200,
+                                          sortable: true,
                                           disabled,
                                           create: () => newTask('', String(ch.tasks.length + 1)),
                                       }
@@ -123,29 +142,24 @@ export function CourseTaskGroups({ chapters, startIndex = 0, single, change, dis
                                     },
                                 },
                                 {
-                                    label: '是否必做',
-                                    width: 92,
+                                    label: '任务性质',
+                                    width: 106,
                                     cell: (t, i) =>
                                         change ? (
-                                            <Checkbox
+                                            <AdminSelect<TaskRequirement>
+                                                className="ce-task-nature"
+                                                aria-label={label(i) + '任务性质'}
                                                 disabled={disabled}
-                                                aria-label={label(i) + '是否必做'}
-                                                indeterminate={t.requirement === null}
-                                                checked={t.requirement === 'required'}
-                                                onChange={(e) =>
-                                                    update(t, {
-                                                        requirement: e.target.checked ? 'required' : 'optional',
-                                                    })
-                                                }
-                                            >
-                                                {t.requirement === null ? '未设置' : ''}
-                                            </Checkbox>
-                                        ) : t.requirement === null ? (
-                                            '未设置'
-                                        ) : t.requirement === 'required' ? (
-                                            '是'
+                                                value={t.requirement ?? undefined}
+                                                placeholder="未设置"
+                                                options={[
+                                                    { value: 'required', label: '必做' },
+                                                    { value: 'optional', label: '选做' },
+                                                ]}
+                                                onChange={(requirement) => update(t, { requirement })}
+                                            />
                                         ) : (
-                                            '否'
+                                            <TaskNature value={t.requirement} />
                                         ),
                                 },
                                 {

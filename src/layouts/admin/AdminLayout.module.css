@@ -269,7 +269,7 @@
 }
 
 /* 学习情况沿用原型工作区的正文、面包屑和双栏档案尺寸。 */
-.learningProgress {
+.prototypePreview.learningProgress {
     --admin-header-height: 61px;
 }
 .learningProgress .main {
@@ -285,7 +285,7 @@
     color: #92899f;
     font-size: 13px;
 }
-.learningDetail {
+.prototypePreview.learningDetail {
     --admin-header-height: 69px;
 }
 .prototypeMeta {
@@ -306,21 +306,36 @@
     color: #92899f;
 }
 @media (min-width: 1080px) and (min-height: 620px) {
-    .learningDetail {
+    .prototypePreview.learningDetail {
         height: 100dvh;
         overflow: hidden;
     }
-    .learningDetail .content {
+    .prototypePreview.learningDetail .content {
         display: flex;
         flex-direction: column;
         min-height: 0;
         padding-block-end: 22px;
     }
-    .learningDetail .content > main {
+    .prototypePreview.learningDetail .content > main {
         display: flex;
         flex: 1;
         min-height: 0;
         flex-direction: column;
+    }
+}
+
+/* 正式学习详情在桌面展示一个工作区。低窗口和较小屏幕保留正文滚动。 */
+@media (min-width: 1200px) and (min-height: 640px) {
+    .learningDetail:not(.prototypePreview) .content:has(:global(.li-detail)) {
+        display: flex;
+        flex-direction: column;
+        padding-block-end: 0;
+    }
+    .learningDetail:not(.prototypePreview) .content:has(:global(.li-detail)) > main {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
     }
 }
 @media (max-width: 760px) {

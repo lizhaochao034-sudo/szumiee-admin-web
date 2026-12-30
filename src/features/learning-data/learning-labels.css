@@ -1,0 +1,21 @@
+/* 学习管理中的短标签按任务性质配色，时长和汇报提示使用中性色。 */
+.learning-nature {
+    color: #656f82;
+    background: #eff1f5;
+    font-weight: 400;
+    white-space: nowrap;
+}
+.learning-nature.required {
+    color: #205584;
+    background: #e8f2fe;
+}
+.learning-nature.optional {
+    color: #8c4d0a;
+    background: #fff2da;
+}
+.learning-counts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--admin-wrap-gap) var(--admin-related-gap);
+    align-items: baseline;
+}

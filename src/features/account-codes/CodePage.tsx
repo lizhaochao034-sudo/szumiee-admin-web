@@ -155,6 +155,7 @@ function CatalogPage() {
                         账号编码规则举例 <Tag color="purple">10 位</Tag>
                     </h2>
                     <Button
+                        className="admin-control"
                         aria-label="账号预览"
                         icon={<ExperimentOutlined aria-hidden />}
                         disabled={loading || failed}
@@ -199,7 +200,7 @@ function CatalogPage() {
                         searchLabel={'查询' + label + '编码'}
                         onSearch={(text) => setView({ ...view, query: text.trim(), page: 1 })}
                     />
-                    <div className={styles.tools}>
+                    <div className={styles.tools + ' admin-controls'}>
                         <span>
                             筛选结果 <b>{stored ? filtered.length : '—'}</b> {kind === 'school' ? '所' : '个'}
                         </span>

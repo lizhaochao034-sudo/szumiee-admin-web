@@ -35,11 +35,18 @@ export function FilterChips({
                     aria-label={'移除筛选：' + label}
                     title={value}
                 >
-                    <span>
-                        {label}
-                        {separator}
-                        {value}
-                    </span>{' '}
+                    {separator ? (
+                        <span>
+                            {label}
+                            {separator}
+                            {value}
+                        </span>
+                    ) : (
+                        <span className="admin-related-fields">
+                            <span>{label}</span>
+                            <span>{value}</span>
+                        </span>
+                    )}{' '}
                     ×
                 </button>
             ))}

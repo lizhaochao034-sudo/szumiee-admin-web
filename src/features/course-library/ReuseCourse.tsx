@@ -1,6 +1,7 @@
 // 仅拷贝勾选分组。新建课程需要重新分配课程、章节、任务及作业的标识。
 import { Alert, Button, Checkbox, Empty, Radio, Spin } from 'antd';
 import { useRef, useState } from 'react';
+import { AdminShortTag } from '../../shared/AdminDisplay';
 import { AdminModal } from '../../shared/AdminModal';
 import { AdminSelect } from '../../shared/AdminSelect';
 import { AdminSearchInput } from '../../shared/AdminSearchInput';
@@ -8,13 +9,16 @@ import { useAdminConfirm } from '../../shared/useAdminConfirm';
 import { useLocalDraft } from '../../shared/AdminDraftScope';
 import { useAbortableQuery } from '../../shared/useAbortableQuery';
 import { useCourseFacts } from '../learning-data/useCourseFacts';
-import { loadSharedCourseDirectory } from '../learning-data/sharedLearningSnapshot';
+import { loadSharedCourseDirectory, loadSharedRouteReferences } from '../learning-data/sharedLearningSnapshot';
 import { sharedCourseLevels } from '../learning-data/sharedCourseRepository';
 import { copyAssignmentDrafts, type JobDraft } from './assignmentDrafts';
 import { courseDraft, newTask, blankChapter, type CourseDraft } from './courseDraftRows';
+import { CourseSourceLine } from './CourseAffiliation';
+import { referencingRoutes } from './courseEditorModel';
 import { readCourse } from './courseSave';
 
 const groups = ['课程基本信息', '课程资源与资料', '课程章节及任务', '章节参考资料', '课程大作业'];
+const readReferences = (_: string, signal: AbortSignal) => loadSharedRouteReferences(signal);
 const readDirectory = (_: string, signal: AbortSignal) => loadSharedCourseDirectory(signal);
 type Props = {
     dirty: boolean;
@@ -27,6 +31,8 @@ type Props = {
 // 按所选内容创建本地草稿，不修改来源课程或其附件。
 export default function ReuseCourse({ dirty, originLevel, assignmentAccess, close, apply }: Props) {
     const { result, retry } = useAbortableQuery('all', readDirectory);
+    const references = useAbortableQuery('reuse', readReferences);
+    const routes = references.result?.value;
     const rows = result?.value ?? [];
     const [query, setQuery] = useState('');
     const [level, setLevel] = useState('');
@@ -138,6 +144,13 @@ export default function ReuseCourse({ dirty, originLevel, assignmentAccess, clos
             {result?.error && (
                 <Alert type="error" title={result.error} action={<Button onClick={retry}>重试</Button>} />
             )}
+            {references.result?.error && (
+                <Alert
+                    type="warning"
+                    title="课程来源读取失败"
+                    action={<Button onClick={references.retry}>重试路线引用</Button>}
+                />
+            )}
             {facts.error && (
                 <Alert
                     type="warning"
@@ -168,8 +181,20 @@ export default function ReuseCourse({ dirty, originLevel, assignmentAccess, clos
                         return (
                             <Radio key={row.course_id} aria-label={row.name} value={row.course_id}>
                                 <span className="ce-reuse-row">
-                                    <strong>{row.name}</strong>
-                                    <span>{info?.level ? <span className="cl-tag">{info.level}</span> : '—'}</span>
+                                    <span>
+                                        <strong>{row.name}</strong>
+                                        <CourseSourceLine
+                                            routes={routes && referencingRoutes(routes, row.course_id)}
+                                            failed={!!references.result?.error}
+                                        />
+                                    </span>
+                                    <span>
+                                        {info?.level ? (
+                                            <AdminShortTag className="cl-tag">{info.level}</AdminShortTag>
+                                        ) : (
+                                            '—'
+                                        )}
+                                    </span>
                                     <span>{info?.chapters ?? row.chapter_count} 章</span>
                                     <span>{info?.tasks ?? '—'} 项</span>
                                 </span>

@@ -1,17 +1,9 @@
-/**
- * @fileoverview 试排课程位置、校验先修依赖并生成可原子应用的路线草稿转换。
- *
- * 纯函数模块，不持有状态也不访问仓储：RouteArrangement 用 prerequisiteOptions 生成
- * 前置候选，用 planArrangement 取得校验结果与 ArrangementTransform，再由外层草稿
- * 状态应用转换。前置规则与 ../learning-data/validation.ts 的 validateRoute 一致
- * （前置必须排在当前课程之前），但允许逐条修复现有草稿中已经存在的非法依赖，
- * 只拒绝本次调整新引入的非法关系。
- */
-
+// 试排课程位置并校验同阶段的全部前序依赖，保留其他旧记录供逐项修复。
+import { prerequisites, withPrerequisites } from '../learning-data/routeDraftRelations';
 import type { CourseRef, RouteContent, Stage } from '../learning-data/types';
 
 /** 一次编排提交的字段；order 保留用户输入的原文，以便提示非法值。 */
-export type ArrangementFields = { stageId: string; order: string; prerequisiteId: string | null };
+export type ArrangementFields = { stageId: string; order: string; prerequisiteIds: string[] };
 /** 把编排结果合并进路线内容的纯函数，调用方据此原子更新草稿。 */
 export type ArrangementTransform = (content: RouteContent) => RouteContent;
 
@@ -37,8 +29,7 @@ function placeCourse(stages: Stage[], courseId: string, fields: ArrangementField
     return stages.map((stage) => {
         if (stage !== source && stage !== destination) return stage;
         const courses = stage.courses.filter((ref) => ref.course_id !== courseId);
-        if (stage === destination)
-            courses.splice(order - 1, 0, { ...selected, prerequisite_id: fields.prerequisiteId });
+        if (stage === destination) courses.splice(order - 1, 0, withPrerequisites(selected, fields.prerequisiteIds));
         return { ...stage, courses };
     });
 }
@@ -58,7 +49,7 @@ export function arrangementCount(stage: Stage, courseId: string): number {
 }
 
 /**
- * 试排课程后，按整条路线的顺序给出可选前置课程。
+ * 试排课程后，按目标阶段的顺序给出可选前置课程。
  *
  * 取试排结果中排在目标课程之前的全部引用；位置不合法或课程无法定位时返回空数组，
  * 界面据此隐藏候选，并把已选值标为「位置无效」。
@@ -71,13 +62,9 @@ export function arrangementCount(stage: Stage, courseId: string): number {
 export function prerequisiteOptions(stages: Stage[], courseId: string, fields: ArrangementFields): CourseRef[] {
     const order = parseOrder(fields.order);
     const planned = order === null ? null : placeCourse(stages, courseId, fields, order);
-    const refs = planned?.flatMap((stage) => stage.courses) ?? [];
-    return planned
-        ? refs.slice(
-              0,
-              refs.findIndex((ref) => ref.course_id === courseId),
-          )
-        : [];
+    const refs = planned?.find((stage) => stage.stage_id === fields.stageId)?.courses ?? [];
+    const index = refs.findIndex((ref) => ref.course_id === courseId);
+    return index < 0 ? [] : refs.slice(0, index);
 }
 
 /**
@@ -97,18 +84,25 @@ function parseOrder(value: string): number | null {
 /**
  * 收集前置关系未指向更早课程的引用标识。
  *
- * 按路线顺序单次扫描，只有已经出现过的课程才能作为前置。返回的集合会与调整前的
+ * 按阶段顺序单次扫描，只有已经出现过的课程才能作为前置。返回的集合会与调整前的
  * 结果比较，用于区分「本次调整引入的问题」与「草稿里原本就有的问题」。
  *
  * @param stages 按路线顺序排列的阶段与课程。
  * @returns 前置关系未指向更早课程的引用标识集合。
  */
 function invalidIds(stages: Stage[]): Set<string> {
-    const seen = new Set<string>();
     const invalid = new Set<string>();
-    for (const ref of stages.flatMap((stage) => stage.courses)) {
-        if (ref.prerequisite_id !== null && !seen.has(ref.prerequisite_id)) invalid.add(ref.course_id);
-        seen.add(ref.course_id);
+    const all = new Set<string>();
+    for (const stage of stages) {
+        const seen = new Set<string>();
+        for (const ref of stage.courses) {
+            const ids = prerequisites(ref);
+            if (all.has(ref.course_id) || new Set(ids).size !== ids.length || ids.some((id) => !seen.has(id))) {
+                invalid.add(ref.course_id);
+            }
+            seen.add(ref.course_id);
+            all.add(ref.course_id);
+        }
     }
     return invalid;
 }

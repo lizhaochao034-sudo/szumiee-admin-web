@@ -176,7 +176,7 @@ export function RecyclePage({ service, back }: { service?: RecycleService; back:
                     <small>KNOWLEDGE LIBRARY</small>
                     <h1>回收站</h1>
                 </div>
-                <Button icon={<ArrowLeftOutlined />} onClick={back}>
+                <Button autoFocus icon={<ArrowLeftOutlined />} onClick={back}>
                     返回资料管理
                 </Button>
             </header>

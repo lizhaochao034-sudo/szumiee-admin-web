@@ -1,4 +1,4 @@
-// 用真实形状的接口回执检查 V21 的单次保存、路线采用、名单和独立发布边界。
+// 用真实形状的接口回执检查 V23 的单次保存、路线采用、名单和独立发布边界。
 import { expect, test, type Page } from './isolatedTest';
 import {
     button,
@@ -10,6 +10,7 @@ import {
     detailKey,
     coursesKey,
     draftKey,
+    publishKey,
     firstRouteKey,
     secondRoute,
     secondRouteKey,
@@ -92,7 +93,7 @@ test('课程等级首尾定位后用空格确认，Tab 与反向 Tab 只移动�
     await page.goto(url);
     await button(page, '编辑课程').click();
     const level = page.getByRole('combobox', { name: '课程等级' });
-    const select = page.locator('.ce-basic .ant-select');
+    const select = page.locator('.ce-basic .ant-select').filter({ has: level });
     const current = page.locator('.ant-select-dropdown:visible .ant-select-item-option-active');
     await select.click();
     await expect(current).toContainText('初阶');
@@ -157,13 +158,19 @@ test('收起基本信息和任务后按页面顺序定位错误，修正一项�
     expect(api.writes).toEqual([]);
 });
 
-test('已有路线从三章改四章，课程可用后只在保存路线草稿时采用，已发布路线没有写入', async ({ page }) => {
+test('已有路线从三章改四章，课程可用、路线草稿与发布快照各自生效', async ({ page }) => {
     let item = {
         ...courseDetail,
         chapter_count: 3,
         chapters: [...courseDetail.chapters, { chapter_id: 'chapter-3', name: '练习', no: '3', tasks: [] }],
     };
     let active = false;
+    let adopted = original;
+    let released = original;
+    function checkpoint() {
+        const count = (id: string) => (id === original ? 3 : item.chapters.length);
+        return [active ? item.chapters.length : 3, count(adopted), count(released)];
+    }
     const api = await mockLearningApi(page, {
         [coursesKey]: (r) =>
             r.fulfill({
@@ -229,8 +236,24 @@ test('已有路线从三章改四章，课程可用后只在保存路线草稿�
                     next_offset: null,
                 },
             }),
+        [publishKey]: (r) => {
+            expect(r.request().postDataJSON()).toEqual({
+                expected_updated_at: savedStamp,
+                expected_revision: rosterRevision,
+            });
+            released = adopted;
+            return r.fulfill({
+                json: {
+                    revision: rosterRevision,
+                    students: [],
+                    published_at: savedStamp,
+                    published_updated_at: savedStamp,
+                },
+            });
+        },
         [draftKey]: (r) => {
             const body = r.request().postDataJSON();
+            adopted = body.stages[0].courses[0].course_version_id;
             return r.fulfill({
                 json: {
                     ...pinned(),
@@ -252,6 +275,7 @@ test('已有路线从三章改四章，课程可用后只在保存路线草稿�
     await button(page, '编辑课程').click();
     await expect(page.locator('.ce-summary')).toContainText('3 章');
     await addChapter(page, '第四章投影');
+    expect(checkpoint()).toEqual([3, 3, 3]);
     await noExtra(page);
     expect(api.writes).toEqual([]);
     await button(page, '保存课程').evaluate((b: HTMLButtonElement) => {
@@ -260,6 +284,7 @@ test('已有路线从三章改四章，课程可用后只在保存路线草稿�
     });
     await expect(page.getByRole('heading', { name: '课程详情', level: 1 })).toBeVisible();
     expect(item.chapters).toHaveLength(4);
+    expect(checkpoint()).toEqual([4, 3, 3]);
     expect(api.writes.map((w) => w.key)).toEqual([saveDraft, makeAvailable]);
     await button(page, '返回学习路线').click();
     await expect(page.locator('.lr-board:visible')).toContainText('第四章投影');
@@ -274,6 +299,12 @@ test('已有路线从三章改四章，课程可用后只在保存路线草稿�
         expected_updated_at: initialStamp,
         stages: [{ courses: [{ course_id: course.course_id, course_version_id: latest, prerequisite_id: null }] }],
     });
+    expect(checkpoint()).toEqual([4, 4, 3]);
+    await button(page, '重新发布').click();
+    await page.getByRole('dialog').getByRole('button', { name: '确认发布' }).click();
+    await expect(page.getByText('学习路线已发布。')).toBeVisible();
+    expect(checkpoint()).toEqual([4, 4, 4]);
+    expect(api.writes.map((row) => row.key)).toEqual([saveDraft, makeAvailable, draftKey, publishKey]);
     expect(api.unexpected).toEqual([]);
     expect(api.pageErrors).toEqual([]);
 });
@@ -311,13 +342,16 @@ test('旧任务补设必做和选做，新任务默认必做，进度标记与�
     });
     await page.goto(url);
     await button(page, '编辑课程').click();
-    const checks = page.getByRole('checkbox', { name: /是否必做/ });
+    const choices = page.locator('.ce-task-nature');
     await expect(page.getByText('未设置', { exact: true })).toHaveCount(2);
-    await checks.nth(0).click();
-    await checks.nth(1).click();
-    await checks.nth(1).click();
+    await choices.nth(0).click();
+    await choices.nth(0).getByRole('combobox').press('Home');
+    await choices.nth(0).getByRole('combobox').press('Enter');
+    await choices.nth(1).click();
+    await choices.nth(1).getByRole('combobox').press('End');
+    await choices.nth(1).getByRole('combobox').press('Enter');
     await button(page, '添加任务').click();
-    await expect(checks.nth(2)).toBeChecked();
+    await expect(choices.nth(2)).toContainText('必做');
     await page.getByLabel(/第 3 项任务名称/).fill('新任务');
     const time = page.getByLabel(/第 3 项预计完成时长/);
     await time.fill('1441');

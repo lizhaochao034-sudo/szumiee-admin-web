@@ -1,8 +1,8 @@
 // 复用工作簿读取器校验结构与公式，成员名单另校验账号类型和列范围。
+import { packageWorkbook } from '../../shared/packageWorkbook';
 import { readWorkbookRows } from '../course-library/courseWorkbook';
 
 export const MEMBER_HEADERS = ['姓名', '账号', '学校', '年级', '专业'];
-const encoder = new TextEncoder();
 const base = 'http://schemas.openxmlformats.org/';
 const main = base + 'spreadsheetml/2006/main';
 const rel = base + 'officeDocument/2006/relationships';
@@ -80,54 +80,6 @@ export async function readMemberWorkbook(file: File) {
     return rows.map((row) => row.fields);
 }
 
-// 生成小型无压缩 ZIP，仅写固定的 OOXML 文件。
-function pack(files: Record<string, string>) {
-    const blocks: Uint8Array<ArrayBuffer>[] = [];
-    const directory: Uint8Array<ArrayBuffer>[] = [];
-    let offset = 0;
-    for (const [path, text] of Object.entries(files)) {
-        const name = encoder.encode(path);
-        const data = encoder.encode(text);
-        let crc = -1;
-        for (const b of data) {
-            crc ^= b;
-            for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-        }
-        const header = new Uint8Array(30);
-        const h = new DataView(header.buffer);
-        h.setUint32(0, 0x04034b50, true);
-        h.setUint16(4, 20, true);
-        h.setUint16(12, 33, true);
-        h.setUint32(14, ~crc, true);
-        h.setUint32(18, data.length, true);
-        h.setUint32(22, data.length, true);
-        h.setUint16(26, name.length, true);
-        const entry = new Uint8Array(46);
-        const dir = new DataView(entry.buffer);
-        dir.setUint32(0, 0x02014b50, true);
-        dir.setUint16(4, 20, true);
-        entry.set(header.subarray(4), 6);
-        dir.setUint32(42, offset, true);
-        blocks.push(header, name, data);
-        directory.push(entry, name);
-        offset += header.length + name.length + data.length;
-    }
-    const end = new Uint8Array(22);
-    const footer = new DataView(end.buffer);
-    footer.setUint32(0, 0x06054b50, true);
-    footer.setUint16(8, directory.length / 2, true);
-    footer.setUint16(10, directory.length / 2, true);
-    footer.setUint32(
-        12,
-        directory.reduce((n, b) => n + b.length, 0),
-        true,
-    );
-    footer.setUint32(16, offset, true);
-    return new Blob([...blocks, ...directory, end], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-}
-
 // 所有单元格均为纯文本，五列均预设 Excel 文本格式。
 export function exportMembers(rows: string[][]) {
     const isExport = rows.length > 0;
@@ -147,7 +99,7 @@ export function exportMembers(rows: string[][]) {
         .join('');
     const types = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
     const relations = base + 'package/2006/relationships';
-    const file = pack({
+    const file = packageWorkbook({
         '[Content_Types].xml': `<Types xmlns="${base}package/2006/content-types">
  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
  <Default Extension="xml" ContentType="application/xml"/>

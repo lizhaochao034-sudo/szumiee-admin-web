@@ -1,5 +1,7 @@
 // 三栏右侧的只读详情。章节在本栏内展开，返回时恢复原章节按钮的焦点。
 import { ArrowLeftOutlined, RightOutlined } from '@ant-design/icons';
+import { chapterHeading } from '../../course-library/courseEditorModel';
+import { TaskNature } from '../../learning-data/LearningLabels';
 import { Button } from 'antd';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -46,7 +48,7 @@ export function CourseDetail({ courseId, content, disabled }: DetailProps) {
             <div className="lr-inline-chapter" ref={host}>
                 {head ? createPortal(back, head) : back}
                 <h3 tabIndex={-1}>
-                    <span>第 {content.chapters.indexOf(chapter) + 1} 章</span> {chapter.name}
+                    <span>第 {content.chapters.indexOf(chapter) + 1} 章</span> {chapterHeading(chapter.name)}
                 </h3>
                 <h4>
                     本章任务 <small>{chapter.tasks.length} 项</small>
@@ -57,12 +59,14 @@ export function CourseDetail({ courseId, content, disabled }: DetailProps) {
                             <li key={task.task_id}>
                                 <span className="lr-number">{String(i + 1).padStart(2, '0')}</span>
                                 <div>
-                                    <strong>{task.name}</strong>
+                                    <div className="lr-task-title">
+                                        <strong>{task.name}</strong>
+                                        <TaskNature value={task.requirement} />
+                                    </div>
                                     <div>
                                         {task.estimated_minutes > 0
                                             ? '预计 ' + task.estimated_minutes + ' 分钟'
-                                            : '未填写时长'}{' '}
-                                        · {task.counts_toward_progress ? '计入进度' : '不计入进度'}
+                                            : '未填写时长'}
                                     </div>
                                     {task.description && <div className="lr-description">{task.description}</div>}
                                 </div>
@@ -103,7 +107,7 @@ export function CourseDetail({ courseId, content, disabled }: DetailProps) {
                             }}
                         >
                             <span className="lr-number">{index + 1}</span>
-                            <strong>{row.name}</strong>
+                            <strong>{chapterHeading(row.name)}</strong>
                             <small>{row.tasks.length}项任务</small>
                             <RightOutlined aria-hidden />
                         </button>

@@ -17,7 +17,7 @@ import {
 } from './data';
 
 // 主列表中的选择只对本页生效。
-export function useLibrary() {
+export function useLibrary(clearReceipt: () => void) {
     const caps = useAdminSession().identity.write_capabilities;
     const foldersAllowed = caps?.business_admin === true && caps.library_folder_write === true;
     const filesAllowed = caps?.library_file_write === true;
@@ -26,42 +26,57 @@ export function useLibrary() {
     const [query, setQuery] = useState('');
     const [order, setOrder] = useState<Order>();
     const [page, setPage] = useState(1);
-    const [revision, reload] = useState(0);
+
     const { message } = App.useApp();
-    const manual = useRef(false);
+
     const [selection, select] = useState<string[]>([]);
     const searchMode = !!query.trim();
-    const request = useMemo(() => ({ id, revision, searchMode }), [id, revision, searchMode]);
+    // 只有手动刷新同一范围时保留上次结果，切换目录、搜索或写入后不展示旧记录。
+    const scope = useMemo(() => ({ id, searchMode }), [id, searchMode]);
+    const [revision, reload] = useState<{ manualScope?: typeof scope }>({});
+    const request = useMemo(() => ({ scope, manual: revision.manualScope === scope }), [scope, revision]);
     const [result, setData] = useState<{
         request: typeof request;
         folders: Folder[];
         files: LibraryFile[];
         failed?: boolean;
     }>();
-    const data = result?.request === request ? result : undefined;
+    const loading = result?.request !== request;
+    const data = !loading || (request.manual && result?.request.scope === scope) ? result : undefined;
     const [highlight, mark] = useState('');
     const [scrollTarget, focusRow] = useState('');
     const [notice, notify] = useState('');
     const positions = useRef(new Map<string | null, { page: number; top: number }>());
     const scrollTo = useRef<number | undefined>(undefined);
     const pending = useRef<AbortController | undefined>(undefined);
-    const [expanded, setExpanded] = useState(false);
+
     useEffect(() => {
         const controller = new AbortController();
         const signal = controller.signal;
-        const announce = manual.current;
-        manual.current = false;
+        const { id, searchMode } = request.scope;
         Promise.all([
-            request.searchMode ? Promise.resolve([]) : readFolders(request.id, signal),
-            readFiles(request.searchMode ? undefined : request.id, signal),
+            searchMode ? Promise.resolve([]) : readFolders(id, signal),
+            readFiles(searchMode ? undefined : id, signal),
         ])
             .then(([folders, files]) => {
                 if (signal.aborted) return;
                 setData({ request, folders, files });
-                if (announce) void message.success('列表已刷新');
+                if (request.manual) {
+                    mark('');
+                    focusRow('');
+                    void message.success({ key: 'library-refresh', content: '列表已刷新' });
+                }
             })
             .catch(() => {
-                if (!signal.aborted) setData({ request, folders: [], files: [], failed: true });
+                if (signal.aborted) return;
+                select([]);
+                setData((previous) => {
+                    // 失败后只保留同一范围的统计，不展示可操作的旧行。
+                    if (request.manual && previous?.request.scope === request.scope) {
+                        return { ...previous, request, failed: true };
+                    }
+                    return { request, folders: [], files: [], failed: true };
+                });
             });
         return () => controller.abort();
     }, [request, message]);
@@ -95,7 +110,10 @@ export function useLibrary() {
             document.querySelector('[data-admin-scroll]')?.scrollTo(0, scrollTo.current);
         scrollTo.current = undefined;
     }, [data, destination, highlight, index, current]);
-    const visible = useMemo(() => rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE), [current, rows]);
+    const visible = useMemo(
+        () => (data?.failed ? [] : rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)),
+        [current, rows, data?.failed],
+    );
     const selected = visible.filter((item) => selection.includes(keyOf(item)));
     function toggle(item: DiskRow) {
         const key = keyOf(item);
@@ -103,6 +121,7 @@ export function useLibrary() {
     }
     function flip(next: number) {
         pending.current?.abort();
+        clearReceipt();
         setPage(next);
         select([]);
         mark('');
@@ -134,7 +153,6 @@ export function useLibrary() {
     }
     function go(next: Folder[]) {
         remember();
-        setExpanded(false);
         setPath(next);
         setQuery('');
         restore(next.at(-1)?.folder_id ?? null);
@@ -159,7 +177,7 @@ export function useLibrary() {
         }
     }
     function refresh() {
-        reload((n) => n + 1);
+        reload({});
     }
     function saved(target: Folder[], item: DiskRow) {
         go(target);
@@ -190,16 +208,17 @@ export function useLibrary() {
         search,
         refresh,
         refreshList() {
-            manual.current = true;
-            refresh();
+            if (loading) return;
+            // 清除定位色后保留定位实际到达的页码。
+            setPage(current);
+            reload({ manualScope: scope });
         },
-        expanded,
-        setExpanded,
         rows,
         visible,
         totalPages,
         current,
-        loading: !data,
+        loading,
+        refreshing: loading && request.manual,
         failed: data?.failed,
         folderCount: data?.folders.length ?? 0,
     };

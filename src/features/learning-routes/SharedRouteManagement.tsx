@@ -6,6 +6,7 @@
  * sharedDraftActions 决定，缺席时整个工作区只读；路线编排复用 RouteArrangement。
  */
 
+import { useId } from 'react';
 import { AdminModal } from '../../shared/AdminModal';
 import { useAdminConfirm } from '../../shared/useAdminConfirm';
 import { PlusOutlined, DeleteOutlined } from '@ant-design/icons';
@@ -97,6 +98,7 @@ export default function SharedRouteManagement(props: SharedRouteManagementProps)
         staleEditor,
         savedChanges,
         referenceChanged,
+        versionNotes,
         publishBlock,
         canPublish,
         nameMissing,
@@ -110,6 +112,8 @@ export default function SharedRouteManagement(props: SharedRouteManagementProps)
         saveDraft,
         writeShared,
     } = useSharedRouteManagement(props);
+    const versionNoteId = useId();
+    const showVersions = canPublish && activeDetailReady && !staleEditor && referenceChanged;
     const rosterOpen = !!rosterRouteId && rosterRouteId === displayedId;
     const canArchive =
         canCreate &&
@@ -216,6 +220,7 @@ export default function SharedRouteManagement(props: SharedRouteManagementProps)
                                             staleEditor ||
                                             (!dirty && !arrangementPending && !referenceChanged)
                                         }
+                                        aria-describedby={showVersions ? versionNoteId : undefined}
                                         onClick={saveDraft}
                                     >
                                         保存草稿
@@ -240,7 +245,10 @@ export default function SharedRouteManagement(props: SharedRouteManagementProps)
                                 <Button
                                     autoInsertSpace={false}
                                     type="default"
+                                    aria-label={live ? '重新发布' : '发布'}
+                                    aria-busy={operation === 'publish'}
                                     loading={operation === 'publish'}
+                                    aria-describedby={showVersions ? versionNoteId : undefined}
                                     disabled={busy || Boolean(publishBlock)}
                                     title={publishBlock}
                                     onClick={() => {
@@ -279,6 +287,12 @@ export default function SharedRouteManagement(props: SharedRouteManagementProps)
                         }}
                         close={() => setWorkflow(undefined)}
                     />
+                )}
+                {showVersions && (
+                    <div id={versionNoteId} className="lr-version-note" role="status">
+                        <strong>发布前需核对课程版本并保存路线草稿。</strong>
+                        {versionNotes.join('；')}。
+                    </div>
                 )}
                 {notice && <Alert showIcon type={notice.type} title={notice.text} />}
                 {staleEditor && (

@@ -1,0 +1,184 @@
+/* 导出与直接通过共用 520/580 窗口的信息区，滚动和关闭焦点由 AdminModal 负责。 */
+.li-review {
+    font-size: 13px;
+    line-height: 21px;
+    color: #36415a;
+    overflow-wrap: anywhere;
+}
+.li-review-info,
+.li-pass-courses {
+    padding: 13px 15px;
+    border: 1px solid #e5e8f1;
+    border-radius: 10px;
+    background: #f7f8fc;
+    margin: 0;
+}
+.li-review-info {
+    padding-block-start: 14px;
+    display: grid;
+    gap: 8px;
+}
+.li-review-info > div {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr);
+    gap: 10px;
+}
+.li-review-info dt,
+.li-pass-field small,
+.li-pass-courses small {
+    color: #68738b;
+}
+.li-review-info dd {
+    margin: 0;
+    white-space: pre-wrap;
+}
+.li-review .li-review-note {
+    margin: 12px 0 0;
+    color: #68738b;
+    font-size: 12px;
+    line-height: 20px;
+}
+.li-review details,
+.li-review > .ant-alert,
+.li-review > .ant-checkbox-wrapper {
+    margin-top: 12px;
+}
+.li-review summary {
+    cursor: pointer;
+    color: var(--admin-accent, #61488d);
+    font-size: 13px;
+}
+.li-review details p,
+.li-review details h3 {
+    margin: 10px 0;
+}
+.li-review details ul {
+    padding-left: 20px;
+}
+.li-batch-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    gap: 6px;
+    flex-wrap: wrap;
+    color: #605b77;
+    background: #f6f3fb;
+    border-radius: 9px;
+}
+.li-batch-header b {
+    font-size: 18px;
+    color: #664595;
+}
+.li-batch-members {
+    list-style: none;
+    padding: 0;
+    margin: 9px 0 0;
+}
+.li-batch-members li {
+    display: grid;
+    grid-template-columns: minmax(58px, auto) minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 8px;
+    min-height: 43px;
+    border-bottom: 1px solid #eeeaf5;
+}
+.li-batch-members li small,
+.li-batch-members li span:last-child {
+    color: #68738b;
+    font-size: 12px;
+}
+.li-profile-actions .li-direct.ant-btn {
+    width: 130px;
+    height: 34px;
+    border-radius: 9px;
+}
+.li-profile-actions .li-direct.ant-btn:disabled {
+    background: #f1f2f6;
+    box-shadow: none;
+    color: #8a92a7;
+    border-color: #e1e4eb;
+    cursor: not-allowed;
+}
+.li-pass-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: end;
+}
+.li-pass-footer > .ant-btn + .ant-btn {
+    margin-inline-start: 0;
+}
+.li-pass-footer > .ant-btn:first-child {
+    margin-right: auto;
+}
+.li-pass > :is(.li-pass-field, .li-pass-courses, .ant-alert, .li-review-info):not(:first-child) {
+    margin-top: 18px;
+}
+.li-pass-field {
+    line-height: 22px;
+    display: grid;
+    gap: 8px;
+}
+.li-pass-field small {
+    font-size: 12px;
+    margin-left: 5px;
+}
+.li-pass-field .ant-select {
+    width: 100%;
+    height: 44px;
+    border-radius: 11px;
+}
+body .ant-modal-root .li-pass-field textarea.ant-input {
+    resize: vertical;
+    border-radius: 11px;
+    padding: 10px 14px;
+    height: 68px;
+    min-height: 68px;
+}
+body .ant-modal-root .li-pass > .ant-alert {
+    padding: 10px 14px;
+    line-height: 22px;
+}
+.li-pass-courses > div {
+    margin-top: 11px;
+    padding-top: 11px;
+    border-top: 1px solid #e4e6ef;
+}
+.li-pass-courses > div > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+.li-pass-courses small {
+    font-size: 12px;
+    line-height: 20px;
+    display: block;
+    margin-top: 8px;
+}
+.li-pass-courses p {
+    margin: 4px 0 0;
+    color: #b4242d;
+}
+.li-pass-courses p[data-success='true'] {
+    color: #18775f;
+}
+@media (max-width: 540px) {
+    .li-batch-members li {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .li-batch-members li small {
+        grid-column: 1;
+        grid-row: 2;
+    }
+    .li-pass-footer {
+        row-gap: 6px;
+    }
+    .li-pass-footer > .ant-btn {
+        padding-inline: 8px;
+    }
+}

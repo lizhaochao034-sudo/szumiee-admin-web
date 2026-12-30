@@ -90,7 +90,7 @@ export default function ChapterLibraryPicker({ materials, remaining, onConfirm, 
             }
             picker={
                 <>
-                    <div className="ce-row ce-library-search">
+                    <div className="ce-row ce-library-search admin-controls">
                         <AdminSearchInput
                             aria-label="搜索资料名称"
                             placeholder="搜索资料名称"

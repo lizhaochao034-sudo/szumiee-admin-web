@@ -10,13 +10,20 @@ export function useRowOrder<T extends { key: string }>(
     const source = useRef<string | null>(null);
     const [over, setOver] = useState<string | null>(null);
     const index = (key: string | null) => rows.findIndex((row) => row.key === key);
-    function move(key: string, to: number) {
+    function move(key: string, to: number, handle: HTMLElement) {
         const from = index(key);
         if (disabled || from < 0 || from === to || to < 0 || to >= rows.length) return;
         const next = rows.slice();
         const [record] = next.splice(from, 1);
         next.splice(to, 0, record);
         apply(next, record);
+        // 浏览器在移动带焦点的节点时可能丢失焦点，按同一个手柄恢复。
+        requestAnimationFrame(() => {
+            if (handle.isConnected && (document.activeElement === document.body || document.activeElement === handle)) {
+                handle.focus({ preventScroll: true });
+                handle.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
+        });
     }
     function clear() {
         source.current = null;
@@ -35,7 +42,7 @@ export function useRowOrder<T extends { key: string }>(
                 if (e.key === 'Escape') clear();
                 if (disabled || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
                 e.preventDefault();
-                move(key, index(key) + (e.key === 'ArrowUp' ? -1 : 1));
+                move(key, index(key) + (e.key === 'ArrowUp' ? -1 : 1), e.currentTarget);
             },
             onPointerDown(e: PointerEvent<HTMLElement>) {
                 if (disabled || e.button !== 0 || !e.isPrimary) return;
@@ -47,7 +54,7 @@ export function useRowOrder<T extends { key: string }>(
                 setOver(target(e));
             },
             onPointerUp(e: PointerEvent<HTMLElement>) {
-                if (source.current === key) move(key, index(target(e)));
+                if (source.current === key) move(key, index(target(e)), e.currentTarget);
                 clear();
             },
             onPointerCancel: clear,

@@ -3,7 +3,6 @@ import { useState, useRef, useLayoutEffect, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { DownOutlined, FilterOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Checkbox } from 'antd';
-import './admin-filters.css';
 
 type Choices = Record<string, string>;
 

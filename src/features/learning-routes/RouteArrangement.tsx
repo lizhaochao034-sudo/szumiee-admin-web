@@ -3,6 +3,8 @@ import { useId } from 'react';
 import { useCourseFacts } from '../learning-data/useCourseFacts';
 import { AdminModal } from '../../shared/AdminModal';
 
+import { reportLabel } from '../learning-data/reportLabel';
+import { prerequisites } from '../learning-data/routeDraftRelations';
 import { STAGE_LEVELS } from '../learning-data/types';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Input, Space, Spin } from 'antd';
@@ -85,8 +87,21 @@ export default function RouteArrangement(props: ArrangementProps) {
         const counts = facts.items[item.course_id] ?? catalog.get(item.course_id)?.catalogCounts;
         const n = chapters?.length ?? counts?.chapters;
         const tasks = chapters?.reduce((sum, c) => sum + c.tasks.length, 0) ?? counts?.tasks;
-        return (n ?? '—') + '章 · ' + (tasks ?? '—') + '项任务';
+        return (
+            <span className="learning-counts">
+                <span>{n ?? '—'} 章</span>
+                <span>{tasks ?? '—'} 项任务</span>
+            </span>
+        );
     }
+    const requiredIds = fields?.prerequisiteIds ?? (selected ? prerequisites(selected) : []);
+    const missing = requiredIds.filter((id) => !candidates.some((r) => r.course_id === id));
+    const prerequisiteNote = requiredIds.length
+        ? requiredIds.map(courseName).join('、') +
+          (invalidSelection ? '（原有依赖或位置不符合当前规则）' : '。需完成全部前置课的必做任务或由管理员直接通过。')
+        : selected?.prerequisitesUnknown && !pending
+          ? '接口未返回前置关系'
+          : '';
     const errorId = useId();
     const stageInvalid = showFieldError && issue === 'stage';
     const orderInvalid = showFieldError && (issue === 'order' || issue === 'dependents');
@@ -192,7 +207,10 @@ export default function RouteArrangement(props: ArrangementProps) {
                                             });
                                     }}
                                 >
-                                    <span>{displayName(item)}</span>
+                                    <span>
+                                        {displayName(item)}
+                                        {item.copySource && '（待复制）'}
+                                    </span>
                                     <span className="lr-choice-suffix">{summary(item)}</span>
                                 </Button>
                             ))}
@@ -248,7 +266,7 @@ export default function RouteArrangement(props: ArrangementProps) {
                 <div className="lr-detail-head">
                     <div>
                         <h2>
-                            {selected && onOpenSharedCourse ? (
+                            {selected && !selected.copySource && onOpenSharedCourse ? (
                                 <Button
                                     type="text"
                                     role="link"
@@ -267,7 +285,7 @@ export default function RouteArrangement(props: ArrangementProps) {
                         </h2>
                         {selected && <p>{summary(selected)}</p>}
                     </div>
-                    {selected && edit && props.onEditSharedCourse && (
+                    {selected && !selected.copySource && edit && props.onEditSharedCourse && (
                         <Button
                             disabled={disabled}
                             onClick={() => guard(() => props.onEditSharedCourse?.(selected.course_id))}
@@ -297,6 +315,26 @@ export default function RouteArrangement(props: ArrangementProps) {
                                 />
                             )}
                             {!detailId && !selectedContent && <Alert type="error" showIcon title="课程内容不可用" />}
+                            {selected.copySource && (
+                                <Alert
+                                    type="warning"
+                                    title={'待复制自' + selected.copySource + '，仅预览源课程，暂不可保存。'}
+                                />
+                            )}
+                            {!edit && (
+                                <div className="lr-conditions">
+                                    <span className="lr-report">{reportLabel()}</span>
+                                    {stage?.level === '中阶' && (
+                                        <span
+                                            className="lr-report"
+                                            title="请核对学员的有效身份、阶段权限及课程前置条件"
+                                        >
+                                            中阶开放条件待核对
+                                        </span>
+                                    )}
+                                    {prerequisiteNote && <span>前置课程　{prerequisiteNote}</span>}
+                                </div>
+                            )}
                             {edit && fields && (
                                 <fieldset className="lr-course-arrangement">
                                     <legend>本路线安排</legend>
@@ -351,39 +389,32 @@ export default function RouteArrangement(props: ArrangementProps) {
                                         </label>
 
                                         <div className="lr-select-field">
-                                            <Text>
-                                                前置
-                                                <small className="lr-reserved">（接口待接入，暂不可设置）</small>
-                                            </Text>
-                                            <AdminSelect
+                                            <Text>前置课程</Text>
+                                            <AdminSelect<string[]>
+                                                mode="multiple"
                                                 aria-label="前置课程"
-                                                disabled
-                                                title="前置课程接口待接入，暂不可设置"
+                                                placeholder={selected.prerequisitesUnknown ? '前置关系待核' : '无前置'}
+                                                disabled={disabled || (!candidates.length && !requiredIds.length)}
+                                                allowClear
+                                                maxTagCount={1}
+                                                maxTagPlaceholder={(items) => '+' + items.length}
+                                                maxTagTextLength={12}
+                                                optionFilterProp="label"
                                                 aria-invalid={invalidSelection}
                                                 aria-describedby={invalidSelection ? errorId : undefined}
                                                 status={invalidSelection ? 'error' : undefined}
-                                                value={fields.prerequisiteId ?? ''}
+                                                value={requiredIds}
                                                 options={[
-                                                    { value: '', label: '无前置' },
                                                     ...candidates.map((item) => ({
                                                         value: item.course_id,
                                                         label: displayName(item),
                                                     })),
-                                                    ...(invalidSelection && fields.prerequisiteId
-                                                        ? [
-                                                              {
-                                                                  value: fields.prerequisiteId,
-                                                                  label:
-                                                                      courseName(fields.prerequisiteId) +
-                                                                      '（位置无效）',
-                                                                  disabled: true,
-                                                              },
-                                                          ]
-                                                        : []),
+                                                    ...missing.map((id) => ({
+                                                        value: id,
+                                                        label: courseName(id) + '（位置无效）',
+                                                    })),
                                                 ]}
-                                                onChange={(id) =>
-                                                    changeFields({ ...fields, prerequisiteId: id || null })
-                                                }
+                                                onChange={(ids) => changeFields({ ...fields, prerequisiteIds: ids })}
                                             />
                                         </div>
 
@@ -400,6 +431,29 @@ export default function RouteArrangement(props: ArrangementProps) {
                                         >
                                             应用
                                         </Button>
+                                    </div>
+                                    <div className="lr-prereq-hint">
+                                        {prerequisiteNote && <span>前置课程　{prerequisiteNote}</span>}
+                                        <span>
+                                            前置调整仅供试排，当前接口无法完整回读。
+                                            {selected.plannedPrerequisites && (
+                                                <Button
+                                                    type="link"
+                                                    size="small"
+                                                    disabled={disabled}
+                                                    onClick={() =>
+                                                        changeFields({
+                                                            ...fields,
+                                                            prerequisiteIds: selected.prerequisite_id
+                                                                ? [selected.prerequisite_id]
+                                                                : [],
+                                                        })
+                                                    }
+                                                >
+                                                    还原前置
+                                                </Button>
+                                            )}
+                                        </span>
                                     </div>
                                     {showFieldError && issueText && (
                                         <div id={errorId} role="alert">
@@ -444,7 +498,7 @@ export default function RouteArrangement(props: ArrangementProps) {
                     </p>
                     {deleteDependents.length > 0 && (
                         <>
-                            <p>确认后，以下课程指向该课程的前置关系将被清空：</p>
+                            <p>确认后，以下课程将解除对本课的依赖，其他前置关系保留。</p>
                             <ul>
                                 {deleteDependents.map((item) => (
                                     <li key={item.course_id}>{displayName(item)}</li>
@@ -489,6 +543,7 @@ export default function RouteArrangement(props: ArrangementProps) {
             {edit && addTarget && (
                 <SharedPicker
                     key={addTarget.stage_id}
+                    routeId={routeId}
                     target={content.name + ' · ' + stageName(addTarget)}
                     courses={courses}
                     used={used}

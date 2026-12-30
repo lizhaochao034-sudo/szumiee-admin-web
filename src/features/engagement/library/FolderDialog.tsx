@@ -66,7 +66,7 @@ export function DirectoryTree({
             value: key,
             label: fullPath(path),
             title: (
-                <span className="zl-tree-label">
+                <span className="zl-tree-label" title={fullPath(path)}>
                     <Icon />
                     <span>{item?.name ?? '全部资料'}</span>
                     {current === key && <CheckOutlined />}
@@ -82,6 +82,7 @@ export function DirectoryTree({
             <TreeSelect
                 aria-label={label}
                 aria-required={required}
+                popupAlign={{ offset: [0, 6] }}
                 classNames={{ popup: { root: 'zl-tree-popup' } }}
                 disabled={disabled}
                 placeholder="请选择文件夹"

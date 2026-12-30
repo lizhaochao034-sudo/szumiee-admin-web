@@ -8,7 +8,7 @@ import { focusInvalid } from '../../shared/focusInvalid';
 import { useAdminSession } from '../auth/session';
 import type { SharedCourseDetail } from '../learning-data/sharedCourseRepository';
 import type { RouteRecord } from '../learning-data/types';
-import { referencingRoutes } from './courseEditorModel';
+import { chapterHeading, referencingRoutes } from './courseEditorModel';
 import { createCourseSaver, type Origin } from './courseSave';
 import {
     courseDraft,
@@ -19,6 +19,7 @@ import {
     type DraftChapter,
     type DraftTask,
 } from './courseDraftRows';
+import { CourseAffiliation } from './CourseAffiliation';
 import { CourseInformation, ChapterInformation } from './CourseInformation';
 import { CourseTaskGroups } from './CourseTaskGroups';
 import CourseDraftChapters from './CourseDraftChapters';
@@ -185,7 +186,7 @@ export default function SharedCourseDetails(props: Props) {
         if (key && !restored.chapters.some((c) => c.key === key)) open();
     }
     function requestSave() {
-        if (lock.current || !dirty || !editingNow || waitingForReferences) return;
+        if (value.reportTrial || lock.current || !dirty || !editingNow || waitingForReferences) return;
         const problem = validateDraft(value);
         if (problem) {
             setValidateName(true);
@@ -206,7 +207,7 @@ export default function SharedCourseDetails(props: Props) {
         else void submit();
     }
     async function submit() {
-        if (lock.current || !editingNow || !dirty || waitingForReferences) return;
+        if (value.reportTrial || lock.current || !editingNow || !dirty || waitingForReferences) return;
         lock.current = true;
         setBusy(true);
         props.onSaving?.(true);
@@ -277,7 +278,10 @@ export default function SharedCourseDetails(props: Props) {
                             {value.name.trim() || '未命名课程'}
                         </h2>
                         <small>
-                            {chapters.length} 章 · {countTasks(chapters)} 项任务
+                            <span className="learning-counts">
+                                <span>{chapters.length} 章</span>
+                                <span>{countTasks(chapters)} 项任务</span>
+                            </span>
                         </small>
                     </div>
                     <div className="ce-tools">
@@ -301,7 +305,7 @@ export default function SharedCourseDetails(props: Props) {
                                 <Button
                                     type="primary"
                                     aria-label={saveTitle}
-                                    disabled={!dirty || busy || waitingForReferences}
+                                    disabled={!!value.reportTrial || !dirty || busy || waitingForReferences}
                                     loading={busy}
                                     onClick={requestSave}
                                 >
@@ -322,15 +326,32 @@ export default function SharedCourseDetails(props: Props) {
                         )}
                     </div>
                 </div>
+                {editingNow && value.reportTrial && (
+                    <Alert
+                        className="ce-feedback"
+                        type="warning"
+                        showIcon
+                        title={
+                            '汇报要求“' +
+                            (value.reportTrial === 'none' ? '无需汇报' : '需要汇报') +
+                            '”仅供试填，接口尚不能保存。撤销试填可继续保存其他内容。'
+                        }
+                        action={
+                            <Button disabled={busy} onClick={() => change({ reportTrial: undefined })}>
+                                撤销试填
+                            </Button>
+                        }
+                    />
+                )}
                 {error && (
                     <div className="ce-feedback" tabIndex={-1}>
                         <Alert type="error" title={error} />
                     </div>
                 )}
-                {props.referencesError && editingNow && (
+                {props.referencesError && (
                     <Alert
                         type="warning"
-                        title="路线引用暂时无法读取，请重试后再保存课程正文。"
+                        title={editingNow ? '路线引用暂时无法读取，请重试后再保存课程正文。' : '路线引用暂时无法读取。'}
                         action={<Button onClick={props.retryReferences}>重试</Button>}
                     />
                 )}
@@ -340,7 +361,7 @@ export default function SharedCourseDetails(props: Props) {
                             <div className="ce-row ce-chapter">
                                 <h2>
                                     <span>第 {index + 1} 章</span>
-                                    {chapter.name || '未命名章节'}
+                                    {chapterHeading(chapter.name)}
                                 </h2>
                                 <Button icon={<ArrowLeftOutlined aria-hidden />} disabled={busy} onClick={() => open()}>
                                     返回课程
@@ -372,6 +393,12 @@ export default function SharedCourseDetails(props: Props) {
                         <>
                             <CourseInformation
                                 key={String(editingNow)}
+                                affiliation={
+                                    <CourseAffiliation
+                                        routes={creating ? [] : props.routes && refs}
+                                        failed={!!props.referencesError}
+                                    />
+                                }
                                 expanded={basicOpen}
                                 validate={validateName}
                                 onExpand={setBasicOpen}
@@ -389,7 +416,11 @@ export default function SharedCourseDetails(props: Props) {
                                 {!chapters.length && (
                                     <>
                                         <h3>
-                                            章节任务 <small>共 0 章 · 0 项任务</small>
+                                            章节任务{' '}
+                                            <small className="learning-counts">
+                                                <span>共 0 章</span>
+                                                <span>0 项任务</span>
+                                            </small>
                                         </h3>
                                         <CourseDraftChapters {...chapterList} addShortcut />
                                     </>

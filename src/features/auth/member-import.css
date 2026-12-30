@@ -20,16 +20,16 @@
 #member-enrollment button,
 #member-enrollment select {
     font: inherit;
-    line-height: 1;
+    line-height: 22px;
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: var(--admin-control-radius);
     border: 0;
     display: inline-flex;
-    gap: 7px;
+    gap: 8px;
     align-items: center;
     justify-content: center;
     white-space: nowrap;
-    height: 36px;
+    height: var(--admin-control-height);
     padding: 0 15px;
     background: var(--blue);
     color: white;
@@ -52,15 +52,15 @@
     color: #222;
     border: 1px solid #d9d9d9;
     box-shadow: 0 2px 0 rgba(0, 0, 0, 0.025);
-    height: 36px;
+    height: var(--admin-control-height);
     padding: 0 16px;
     gap: 8px;
-    border-radius: 10px;
+    border-radius: var(--admin-control-radius);
     font-weight: 400;
 }
 #member-enrollment button[data-act='back']:hover:not(:disabled) {
     filter: none;
-    border-color: #a5a6b1;
+    border-color: var(--admin-button-hover);
     box-shadow: 0 2px 4px #2427410d;
 }
 #member-enrollment button[data-act='back'] svg {
@@ -224,7 +224,7 @@
 }
 #member-enrollment td button {
     font-size: 13px;
-    height: 29px;
+    height: var(--admin-compact-height);
     padding: 0 13px;
     border-radius: 6px;
 }
@@ -261,9 +261,9 @@
     color: #21755e;
 }
 #member-enrollment #enroll-bottom button {
-    height: 40px;
+    height: var(--admin-control-height);
     min-width: 104px;
-    font-size: 15px;
+    font-size: 14px;
 }
 #member-enrollment .hint {
     color: #727c94;
@@ -365,7 +365,7 @@
     background: #fff;
     color: #222;
     border: 1px solid #d9d9d9;
-    border-radius: 10px;
+    border-radius: var(--admin-control-radius);
     font-weight: 400;
     box-shadow: 0 2px 0 #00000005;
 }
@@ -418,7 +418,7 @@
 }
 #member-enrollment [role='combobox'] {
     width: 100%;
-    height: 44px;
+    height: var(--admin-field-height);
     padding: 0 14px;
     justify-content: space-between;
     border: 1px solid #d9ddea;
@@ -514,7 +514,7 @@
 @media (max-width: 700px) {
     #member-enrollment .seg button {
         padding-inline: 8px;
-        font-size: 13px;
+        font-size: 14px;
         min-width: 0;
     }
     #member-enrollment .bar {
@@ -534,7 +534,6 @@
 }
 @media (max-width: 380px) {
     #member-enrollment .seg button {
-        font-size: 12px;
         padding-inline: 5px;
     }
 }

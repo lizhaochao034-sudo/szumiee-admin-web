@@ -162,7 +162,7 @@ main[data-v17] .zl .zl-bar .zl-actions:not(.zl-batch) .ant-btn-default:focus-vis
     visibility: hidden;
     pointer-events: none;
 }
-.zl-batch b {
+.zl-batch strong {
     color: #604294;
     font-variant-numeric: tabular-nums;
     font-weight: 600;
@@ -445,7 +445,7 @@ main[data-v17] .zl .zl-foot nav > button > span {
         padding-inline: 8px;
         gap: 4px;
     }
-    .zl-batch b {
+    .zl-batch strong {
         font-size: 13px;
     }
 }
@@ -1285,10 +1285,32 @@ body .ant-modal-root .ant-modal.zl-dialog .ant-modal-footer {
     margin-top: 2px;
 }
 @media (max-width: 720px) {
-    body .ant-modal-root .ant-modal.zl-dialog:is(.zl-document, .zl-delete-dialog, .zl-swap-confirm) .ant-modal-body {
+    body
+        .ant-modal-root
+        .ant-modal.zl-dialog:is(
+            .zl-document,
+            .zl-delete-dialog,
+            .zl-swap-confirm,
+            .zl-folder-dialog,
+            .zl-discard-dialog,
+            .zl-upload-dialog,
+            .zl-move-dialog
+        )
+        .ant-modal-body {
         padding: 18px 16px;
     }
-    body .ant-modal-root .ant-modal.zl-dialog:is(.zl-document, .zl-delete-dialog, .zl-swap-confirm) .ant-modal-footer {
+    body
+        .ant-modal-root
+        .ant-modal.zl-dialog:is(
+            .zl-document,
+            .zl-delete-dialog,
+            .zl-swap-confirm,
+            .zl-folder-dialog,
+            .zl-discard-dialog,
+            .zl-upload-dialog,
+            .zl-move-dialog
+        )
+        .ant-modal-footer {
         padding: 12px 14px;
     }
 }
@@ -1317,7 +1339,16 @@ body .ant-modal-root .ant-modal.zl-dialog .ant-modal-footer {
         gap: 3px;
     }
 }
-.zl-dialog:is(.zl-delete-dialog, .zl-swap-confirm) .ant-modal-footer .ant-btn {
+.zl-dialog:is(
+        .zl-delete-dialog,
+        .zl-swap-confirm,
+        .zl-folder-dialog,
+        .zl-discard-dialog,
+        .zl-upload-dialog,
+        .zl-move-dialog
+    )
+    .ant-modal-footer
+    .ant-btn {
     padding-inline: 15px;
 }
 .zl-document .zl-card > .anticon {
@@ -1352,4 +1383,45 @@ body .ant-modal-root .ant-modal.zl-dialog .ant-modal-footer {
 }
 .zl .zl-head .ant-btn {
     flex-shrink: 0;
+}
+
+@media (max-width: 750px) {
+    .zl-move-dialog .zl-inventory li {
+        gap: 6px;
+        padding: 10px;
+    }
+}
+
+/* 只改变资料分页箭头，数字页码和当前页沿用通用规范。 */
+main[data-v17] .zl .zl-foot nav > button:enabled {
+    border-radius: 9px;
+}
+main[data-v17] .zl .zl-foot nav > button:enabled:hover {
+    background: rgb(0 0 0 / 6%);
+}
+main[data-v17] .zl .zl-foot nav > button:enabled:active {
+    background: rgb(0 0 0 / 15%);
+}
+main[data-v17] .zl .zl-foot nav > button:enabled:focus-visible {
+    outline: 1px solid #b0aab5;
+    outline-offset: 1px;
+}
+main[data-v17] .zl .zl-move-result button.ant-btn-text:is(:hover, :active) {
+    color: #68498f;
+    background: transparent;
+}
+body .ant-modal-root .zl-dialog :is(.zl-protection label, .zl-duplicate) button.ant-btn:focus-visible,
+body .ant-modal-root .zl-dialog button.zl-toggle-usage.ant-btn:focus-visible,
+main[data-v17] .zl .zl-move-result button.ant-btn:focus-visible {
+    outline: 3px solid #b0aab5;
+    outline-offset: 1px;
+    border-radius: 9px;
+}
+body:has(main[data-v17])
+    .ant-modal-root
+    .zl-dialog
+    :is(.zl-protection label, .zl-duplicate)
+    button.ant-btn-default:enabled:focus-visible:not(:hover) {
+    border-color: #d9d9d9 !important;
+    color: #262626;
 }

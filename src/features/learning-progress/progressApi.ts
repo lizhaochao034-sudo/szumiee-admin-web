@@ -83,6 +83,7 @@ function studentRow(value: unknown): StudentRosterRow {
         routePublished: flag(row.routePublished),
         stage: optionalText(row.stage),
         currentCourse: optionalText(row.currentCourse),
+        currentCourseId: optionalText(row.currentCourseId),
         tutor: optionalText(row.tutor),
         engineerLevel: optionalText(row.engineerLevel),
         avatarUrl: optionalText(row.avatarUrl),
@@ -122,7 +123,7 @@ function courseProgress(value: unknown): CourseProgress {
     return {
         id: text(course.id),
         name: text(course.name),
-        version: course.version === null ? null : integer(course.version),
+        version: course.version == null ? null : integer(course.version),
         versionId: optionalText(course.versionId),
         tutor: optionalText(course.tutor),
         state: state as CourseProgress['state'],

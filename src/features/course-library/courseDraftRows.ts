@@ -30,6 +30,8 @@ export type DraftChapter = {
 };
 export type CourseDraft = {
     name: string;
+    // 当前接口不读写汇报要求。两项选择仅暂存在当前编辑器，可单独撤销。
+    reportTrial?: 'required' | 'none';
     level: string | null;
     description: string;
     material_notes: string;
@@ -130,6 +132,7 @@ export function validateDraft(draft: CourseDraft) {
 
 // 按当前行序构造整课请求，剔除仅用于交互的字段。
 export function draftPayload(draft: CourseDraft) {
+    if (draft.reportTrial) throw new Error('汇报要求仅供试填，请撤销试填后再保存其他内容。');
     return {
         name: draft.name.trim(),
         level: draft.level,
@@ -175,6 +178,7 @@ export function courseEditKey(value: CourseDraft) {
     return JSON.stringify([
         value.name,
         value.level,
+        value.reportTrial,
         value.description,
         value.material_notes,
         value.materials.map((item) => [

@@ -157,6 +157,31 @@
     align-items: center;
     gap: 4px;
 }
+.admin-index-grip {
+    display: inline-grid;
+    place-items: center;
+    height: 36px;
+    width: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    user-select: none;
+}
+.admin-index-grip:enabled {
+    cursor: grab;
+}
+.admin-index-grip:enabled:is(:hover, :focus-visible) {
+    background: #f4effb;
+    color: #674495;
+    text-decoration: underline dotted;
+    text-underline-offset: 4px;
+}
+.admin-index-grip:enabled:active {
+    cursor: grabbing;
+}
 .admin-grip {
     touch-action: none;
     cursor: grab;
@@ -257,12 +282,42 @@
     color: #68748e;
 }
 
+/* 并列字段按信息关系分组。换行只占用非空字段的空间。 */
+.admin-meta-fields,
+.admin-scope-fields,
+.admin-related-fields,
+.admin-label-value {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    row-gap: var(--admin-wrap-gap, 4px);
+    column-gap: var(--admin-related-gap, 8px);
+    max-width: 100%;
+}
+.admin-meta-fields {
+    column-gap: var(--admin-meta-gap, 16px);
+}
+.admin-scope-fields {
+    column-gap: var(--admin-scope-gap, 12px);
+}
+.admin-label-value {
+    column-gap: var(--admin-label-gap, 6px);
+}
+.admin-short-tag,
 .admin-status-tag {
-    display: inline-block;
-    padding: 3px 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-inline-size: var(--admin-tag-width, 80px);
+    min-block-size: var(--admin-tag-height, 24px);
+    padding: 3px 4px;
     border-radius: 5px;
-    font-size: 13px;
-    line-height: 19px;
+    font-size: 12px;
+    line-height: 18px;
+    vertical-align: middle;
+}
+.admin-status-tag {
     color: #756e84;
     background: #f2eff6;
     white-space: nowrap;
